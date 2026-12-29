@@ -1,17 +1,70 @@
+/* The tokens of both themes: neutral greys, and gold only for what is chosen or active. theme.ts holds the ones the 3D scenes need. */
 :root {
-	color-scheme: dark;
-	--bg: #1b1f24;
-	--panel-bg: #23272e;
-	--panel-border: #343a42;
-	--text: #e8eaed;
-	--text-dim: #9aa2ad;
-	--accent: #c08a2e;
-	--accent-hover: #dba74a;
-	--on-accent: #1a1204;
-	--danger: #ff5c5c;
-	--success: #3ecf6e;
-	--warning: #e8b53a;
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	color-scheme: light dark;
+	--view: #e8ebec;
+	--panel: #ffffff;
+	--line: #dce0e2;
+	--line2: #bcc4c8;
+	--ink: #171b1e;
+	--mut: #566066;
+	--head: #15191d;
+	--head-ink: #ffffff;
+	--head-mut: #aeb8bd;
+	--field: #ffffff;
+	--sunk: #f3f5f6;
+	--hover: #eef1f2;
+	--sel: #fbf1da;
+	--gold: #d19a26;
+	--gold-text: #765000;
+	--on-gold: #171204;
+	--pri: #171b1e;
+	--pri-hover: #32393e;
+	--on-pri: #ffffff;
+	--danger: #b3261e;
+	--danger-bg: #fceeed;
+	--ok: #1d7446;
+	--ok-bg: #e9f5ee;
+	--warn: #7a5200;
+	--warn-bg: #fbf1da;
+	--info: #245a9c;
+	--info-bg: #eaf1fa;
+	--badge: rgba(255, 255, 255, 0.92);
+	--shadow: 0 10px 30px rgba(23, 27, 30, 0.2);
+	font-family: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	font-size: 16px;
+	line-height: 1.45;
+	font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--view: #1b1f22;
+		--panel: #14171a;
+		--line: #2b3135;
+		--line2: #4b545a;
+		--ink: #eceff0;
+		--mut: #a4aeb3;
+		--head: #0d0f11;
+		--field: #1d2124;
+		--sunk: #1a1e21;
+		--hover: #242a2e;
+		--sel: #3a2f17;
+		--gold: #e0aa3a;
+		--gold-text: #ecc268;
+		--pri: #e0aa3a;
+		--pri-hover: #ecc268;
+		--on-pri: #171204;
+		--danger: #ff8f85;
+		--danger-bg: #34201f;
+		--ok: #63d097;
+		--ok-bg: #18291f;
+		--warn: #ecc268;
+		--warn-bg: #2d2614;
+		--info: #8fb4ff;
+		--info-bg: #1b2333;
+		--badge: rgba(20, 23, 26, 0.9);
+		--shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+	}
 }
 
 * {
@@ -26,65 +79,105 @@ body,
 }
 
 body {
-	background: var(--bg);
-	color: var(--text);
+	background: var(--view);
+	color: var(--ink);
+	font-size: 0.875rem;
 }
 
 h1,
 h2,
 h3 {
-	margin: 0 0 0.5rem;
+	margin: 0;
+	font-size: 0.875rem;
 	font-weight: 600;
+}
+
+p {
+	margin: 0;
 }
 
 label {
 	display: flex;
 	flex-direction: column;
 	gap: 0.3rem;
-	font-size: 0.85rem;
-	color: var(--text-dim);
+	color: var(--mut);
 }
 
 input,
 select,
+textarea,
 button {
 	font: inherit;
-	color: var(--text);
-	background: #2c313a;
-	border: 1px solid var(--panel-border);
-	border-radius: 6px;
-	padding: 0.5rem 0.6rem;
+	color: var(--ink);
+	background: var(--field);
+	border: 1px solid var(--line2);
+	border-radius: 5px;
+	min-height: 34px;
+	padding: 0.35rem 0.55rem;
+}
+
+input::placeholder,
+textarea::placeholder {
+	color: var(--mut);
+	opacity: 1;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+	width: 17px;
+	height: 17px;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	flex: none;
+	accent-color: var(--gold);
 }
 
 input[type="range"] {
+	min-height: 0;
 	padding: 0;
+	border: 0;
 	background: transparent;
+	accent-color: var(--gold);
 }
 
 button {
 	cursor: pointer;
-	background: var(--accent);
-	border-color: var(--accent);
-	color: var(--on-accent);
+	min-height: 38px;
+	padding: 0.4rem 0.9rem;
+	border-radius: 6px;
+	background: var(--pri);
+	border-color: var(--pri);
+	color: var(--on-pri);
 	font-weight: 600;
 }
 
 button:hover:not(:disabled) {
-	background: var(--accent-hover);
+	background: var(--pri-hover);
 }
 
 button:disabled {
-	opacity: 0.6;
+	opacity: 0.5;
 	cursor: not-allowed;
 }
 
+:is(button, input, select, textarea, a, summary, [tabindex]):focus-visible {
+	outline: 2px solid var(--gold);
+	outline-offset: 2px;
+}
+
 a {
-	color: var(--accent-hover);
+	color: var(--gold-text);
 }
 
 details > summary {
 	cursor: pointer;
-	color: var(--text-dim);
-	font-size: 0.85rem;
+	color: var(--mut);
 	margin: 0.5rem 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		transition: none !important;
+	}
 }

@@ -13,8 +13,8 @@ export default defineConfig({
 				name: 'Trident Studio',
 				short_name: 'Trident',
 				description: 'Slice STL/3MF files with a headless OrcaSlicer backend',
-				theme_color: '#1b1f24',
-				background_color: '#1b1f24',
+				theme_color: '#15191d',
+				background_color: '#15191d',
 				display: 'standalone',
 				icons: [
 					{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' },

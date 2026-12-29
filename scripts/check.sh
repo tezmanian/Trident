@@ -26,6 +26,7 @@ check_web() {
   step "web: typecheck and build"; npm run --silent build
   step "web: G-code parser (layers, heights, support, per slicer)"; npm run --silent test:parser
   step "web: mixed colours (recipes, layers, slot numbers)"; npm run --silent test:mixing
+  step "web: print setup (changed settings, places of objects)"; npm run --silent test:setup
   cd "$ROOT"
 }
 

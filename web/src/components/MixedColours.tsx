@@ -35,8 +35,10 @@ export default function MixedColours({ c }: { c: AppCtx }) {
 		else if (editing !== null) updateMix(editing, mix);
 		setEditing(null);
 	};
+	// open when there is something in it; from then on it is as the user leaves it
+	const [openAtFirst] = useState(mixes.length > 0);
 	return (
-		<details className="settings-collapsible">
+		<details className="settings-collapsible" open={openAtFirst}>
 			<summary>{`Mixed colours${mixes.length > 0 ? ` (${mixes.length})` : ''}`}</summary>
 			<p className="mix-hint">
 				Print a colour your loaded filaments can't make alone: two or three of them alternate in thin layers and read as one colour. A mix

@@ -5,6 +5,7 @@ import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { BELT_PRINTER_PREVIEW_MARGIN_MM, BELT_PRINTER_PREVIEW_MARGIN_MM_WITH_SUPPORT, type BedSize, type Dimensions } from '../dimensions';
+import { SCENE_LIGHT, sceneColours, useTheme } from '../theme';
 import type { ColorNode } from '../types';
 
 interface ViewerProps {
@@ -17,10 +18,6 @@ interface ViewerProps {
 	// never produce a Group) or when empty/absent, in which case every mesh
 	// gets the same flat default color as before this existed.
 	colorTree?: ColorNode[];
-	// The last successful job's total filament weight (api/app/gcode_stats.py),
-	// shown as a small badge over the model -- null/undefined hides it (no
-	// successful job yet, or it didn't report one).
-	filamentUsedGrams?: number | null;
 	// Mirrors QuickSettings' enable_support toggle -- the belt placement
 	// margin below only needs to be wide when support material is enabled
 	// (see BELT_PRINTER_PREVIEW_MARGIN_MM_WITH_SUPPORT); this keeps the
@@ -46,6 +43,8 @@ interface ViewerProps {
 	// rendered picture (a data: URL) per build item, keyed by index, for the
 	// object picker. Must be a stable reference (it is an effect dependency).
 	onObjectThumbnails?: (thumbnails: Record<number, string>) => void;
+	// The object being worked on (its place in the file), shown in gold.
+	chosenObject?: number;
 }
 
 export interface ViewerHandle {
@@ -114,15 +113,36 @@ interface LiveScene {
 	plate: THREE.Mesh | null;
 	ceiling: THREE.Mesh | null;
 	modelBox: THREE.Box3 | null;
+	materials: PaintedMaterials;
+	colours: PaintColours;
+}
+
+// The preview embedded in the G-code is drawn the same in both themes: an orange part on a dark ground.
+const CAPTURE_COLOURS = { view: '#2a2e35', part: '#ff6f2c', edge: '#2a1508', light: 1 };
+type PaintColours = typeof CAPTURE_COLOURS;
+
+// The model's own colours are kept; these are for what has none, and the ground.
+interface PaintedMaterials {
+	part: THREE.MeshStandardMaterial;
+	edge: THREE.LineBasicMaterial;
+}
+
+function paintScene(scene: THREE.Scene, materials: PaintedMaterials, colours: PaintColours): void {
+	(scene.background as THREE.Color).set(colours.view);
+	for (const name of ['part', 'edge'] as const) materials[name].color.set(colours[name]);
+	for (const child of scene.children)
+		if (child instanceof THREE.Light && child.userData.base) child.intensity = child.userData.base * colours.light;
 }
 
 // A square picture cropped tight to the model, then everything put back before the next paint.
 function captureModelSquare(live: LiveScene & { modelBox: THREE.Box3 }, canvas: HTMLCanvasElement): string | null {
-	const { renderer, scene, camera, plate, ceiling, modelBox } = live;
+	const { renderer, scene, camera, plate, ceiling, modelBox, materials, colours } = live;
 	const restorePlate = hideTemporarily(plate);
 	const restoreCeiling = hideTemporarily(ceiling);
+	const restoreFrame = hideTemporarily(scene.getObjectByName(CHOSEN_FRAME) ?? null);
 	const savedAspect = camera.aspect;
 	const savedSize = renderer.getSize(new THREE.Vector2());
+	paintScene(scene, materials, CAPTURE_COLOURS);
 	try {
 		renderer.setSize(CAPTURE_SIZE, CAPTURE_SIZE, false);
 		camera.aspect = 1;
@@ -145,6 +165,8 @@ function captureModelSquare(live: LiveScene & { modelBox: THREE.Box3 }, canvas: 
 		camera.aspect = savedAspect;
 		restorePlate();
 		restoreCeiling();
+		restoreFrame();
+		paintScene(scene, materials, colours);
 		camera.updateProjectionMatrix();
 		renderer.setSize(savedSize.x, savedSize.y, false);
 		renderer.render(scene, camera);
@@ -268,6 +290,56 @@ function visibleBox(group: THREE.Object3D): THREE.Box3 {
 	return box;
 }
 
+const CHOSEN_FRAME = 'chosen-frame';
+
+// A gold frame around the object being worked on, whatever colours it has. Returns how to take it off again.
+function frameChosen(item: THREE.Object3D, colour: string): () => void {
+	item.updateWorldMatrix(true, true);
+	const box = new THREE.Box3().setFromObject(item, true);
+	const size = box.getSize(new THREE.Vector3());
+	const centre = box.getCenter(new THREE.Vector3());
+	const solid = new THREE.BoxGeometry(size.x, size.y, size.z);
+	// it is a part of the object, so that it moves with it
+	solid.translate(centre.x, centre.y, centre.z).applyMatrix4(item.matrixWorld.clone().invert());
+	const lines = new THREE.EdgesGeometry(solid);
+	const tint = new THREE.MeshBasicMaterial({
+		color: colour,
+		transparent: true,
+		opacity: 0.35,
+		depthWrite: false,
+		// drawn over the sides of an object that fills its box
+		polygonOffset: true,
+		polygonOffsetFactor: -1,
+		polygonOffsetUnits: -1,
+	});
+	const frame = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: colour }));
+	frame.add(new THREE.Mesh(solid, tint));
+	frame.name = CHOSEN_FRAME;
+	item.add(frame);
+	return () => {
+		item.remove(frame);
+		solid.dispose();
+		lines.dispose();
+		tint.dispose();
+		frame.material.dispose();
+	};
+}
+
+// The lines of the plate: every 10 mm, with a stronger one every 50.
+function plateGrid(width: number, depth: number, colours: { grid: string; gridMajor: string }): THREE.LineSegments[] {
+	const minor: number[] = [];
+	const major: number[] = [];
+	const [x0, y0] = [-width / 2, -depth / 2];
+	for (let x = 0; x <= width; x += 10) (x % 50 === 0 ? major : minor).push(x0 + x, y0, 0, x0 + x, -y0, 0);
+	for (let y = 0; y <= depth; y += 10) (y % 50 === 0 ? major : minor).push(x0, y0 + y, 0, -x0, y0 + y, 0);
+	major.push(-x0, y0, 0, -x0, -y0, 0, x0, -y0, 0, -x0, -y0, 0);
+	return [[minor, colours.grid] as const, [major, colours.gridMajor] as const].map(([points, color]) => {
+		const geometry = new THREE.BufferGeometry();
+		geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+		return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color }));
+	});
+}
+
 // Swap in the dim material on excluded objects and put the original back on the rest.
 function dimExcluded(group: THREE.Object3D, excluded: Set<number>, dim: THREE.Material): void {
 	group.children.forEach((item, i) => {
@@ -297,16 +369,17 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 		onDimensions,
 		bedSize,
 		colorTree,
-		filamentUsedGrams,
 		supportEnabled,
 		excludedObjects,
 		onObjectThumbnails,
 		placement,
 		shownObjects,
 		rowShifts,
+		chosenObject,
 	},
 	ref,
 ) {
+	const theme = useTheme();
 	const containerRef = useRef<HTMLDivElement>(null);
 	// Set to the live renderer's canvas each time the effect below (re)creates
 	// one, and cleared on teardown -- capturePreview reads through this
@@ -388,8 +461,9 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 		// previous model don't linger in the UI while the new one loads.
 		onDimensions?.(null);
 
+		const colours = { ...sceneColours(theme), light: SCENE_LIGHT };
 		const scene = new THREE.Scene();
-		scene.background = new THREE.Color(0x2a2e35);
+		scene.background = new THREE.Color(colours.view);
 
 		const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 10000);
 		// STL/print convention is Z-up (Z = build height, model sits on the
@@ -408,18 +482,31 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 		container.appendChild(renderer.domElement);
 		canvasRef.current = renderer.domElement;
 
-		scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+		const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+		scene.add(ambient);
 		const key = new THREE.DirectionalLight(0xffffff, 0.8);
 		key.position.set(1, 1, 1);
 		scene.add(key);
 		const fill = new THREE.DirectionalLight(0xffffff, 0.4);
 		fill.position.set(-1, -0.5, -1);
 		scene.add(fill);
+		for (const light of [ambient, key]) {
+			light.userData.base = light.intensity;
+			light.intensity *= SCENE_LIGHT;
+		}
 
 		const controls = new OrbitControls(camera, renderer.domElement);
 		controls.enableDamping = true;
 
-		liveRef.current = { renderer, scene, camera, controls, plate: null, ceiling: null, modelBox: null };
+		const material = new THREE.MeshStandardMaterial({
+			color: colours.part,
+			metalness: 0.05,
+			roughness: 0.55,
+			side: THREE.DoubleSide,
+		});
+		const edgeMaterial = new THREE.LineBasicMaterial({ color: colours.edge, transparent: true, opacity: 0.5 });
+		const materials = { part: material, edge: edgeMaterial };
+		liveRef.current = { renderer, scene, camera, controls, plate: null, ceiling: null, modelBox: null, materials, colours };
 
 		// Not meant to be a single mesh/geometry across both loader paths:
 		// STLLoader yields one BufferGeometry -> one Mesh, but 3MFLoader.parse()
@@ -442,12 +529,6 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 		// render of the file's own embedded per-object colors/materials.
 		// DoubleSide: the file as uploaded is what is drawn, and a mesh with faces wound inward (which the slicer repairs
 		// by itself) would otherwise show holes where those faces are culled.
-		const material = new THREE.MeshStandardMaterial({
-			color: 0xff6f2c,
-			metalness: 0.05,
-			roughness: 0.55,
-			side: THREE.DoubleSide,
-		});
 
 		// Auto-frame the model at the origin, size the reference plate/ceiling,
 		// and report dimensions -- identical for both loader paths once each
@@ -525,14 +606,17 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 			// the model from below.
 			plate = new THREE.Mesh(
 				new THREE.PlaneGeometry(plateWidth, plateDepth),
+				// pushed back a little, so that the grid and the model's own underside win where they meet
 				new THREE.MeshBasicMaterial({
-					color: 0xaab0bb,
-					transparent: true,
-					opacity: 0.25,
+					color: colours.plate,
 					side: THREE.FrontSide,
+					polygonOffset: true,
+					polygonOffsetFactor: 1,
+					polygonOffsetUnits: 1,
 				}),
 			);
 			plate.position.z = plateZ;
+			for (const lines of plateGrid(plateWidth, plateDepth, colours)) plate.add(lines);
 			scene.add(plate);
 
 			// A second plane at the printer's max build height (only once a
@@ -550,7 +634,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 				ceiling = new THREE.Mesh(
 					new THREE.PlaneGeometry(plateWidth, plateDepth),
 					new THREE.MeshBasicMaterial({
-						color: 0xaab0bb,
+						color: colours.gridMajor,
 						transparent: true,
 						opacity: 0.12,
 						side: THREE.FrontSide,
@@ -676,10 +760,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 
 				// Edge lines make flat-shaded faces read as a solid shape instead
 				// of a smear of color, especially for simple/low-poly models.
-				const edges = new THREE.LineSegments(
-					new THREE.EdgesGeometry(geometry, 30),
-					new THREE.LineBasicMaterial({ color: 0x2a1508, transparent: true, opacity: 0.5 }),
-				);
+				const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 30), edgeMaterial);
 				mesh.add(edges);
 
 				finishLoad(mesh, geometry.boundingBox!);
@@ -791,6 +872,13 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 					(child.material as THREE.Material).dispose();
 				}
 			});
+			for (const lines of plate?.children ?? []) {
+				if (!(lines instanceof THREE.LineSegments)) continue;
+				lines.geometry.dispose();
+				lines.material.dispose();
+			}
+			material.dispose();
+			edgeMaterial.dispose();
 			plate?.geometry.dispose();
 			(plate?.material as THREE.Material | undefined)?.dispose();
 			ceiling?.geometry.dispose();
@@ -806,7 +894,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 		// effect (camera resets too), which is an acceptable trade-off for
 		// keeping one effect rather than splitting scene setup from plate
 		// sizing.
-	}, [file, onDimensions, bedSize, colorTree, supportEnabled, onObjectThumbnails]);
+	}, [file, onDimensions, bedSize, colorTree, supportEnabled, onObjectThumbnails, theme]);
 
 	// Move the model when only the placement changed (the scene stays).
 	const placementKey = placement ? `${placement.x},${placement.y}` : '';
@@ -861,6 +949,11 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 		dimExcluded(group, excluded, dimMaterialRef.current);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [excludedKey, loadVersion]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: loadVersion is what says that another model is on the plate
+	useEffect(() => {
+		const item = chosenObject === undefined ? undefined : loadedGroupRef.current?.children[chosenObject];
+		return item ? frameChosen(item, sceneColours(theme).chosen) : undefined;
+	}, [chosenObject, theme, loadVersion]);
 	useEffect(() => () => dimMaterialRef.current?.dispose(), []);
 
 	return (
@@ -868,14 +961,13 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 			{/* Pure imperative mount point -- three.js owns everything inside it,
           so nothing here is a React-rendered child. */}
 			<div className="viewer" ref={containerRef} />
-			{!file && <div className="viewer-placeholder">Upload a model to preview it here</div>}
+			{!file && <div className="viewer-placeholder">Open a model to see it here</div>}
 			{isRendering && (
 				<div className="viewer-loading">
 					<div className="viewer-loading-spinner" />
 					<span>Rendering preview…</span>
 				</div>
 			)}
-			{filamentUsedGrams != null && <div className="filament-badge">{filamentUsedGrams.toFixed(2)} g filament</div>}
 		</div>
 	);
 });

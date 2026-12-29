@@ -4,11 +4,14 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BELT_TRAVEL_MM, type BedSize, defaultPlacement, slideRange } from '../dimensions';
 import { largestRestableFace } from '../modelFaces';
 import { loadObject, type Rotation, rotationQuaternion, rotationToLayOnFace, splitObjects } from '../modelLoading';
+import { SCENE_LIGHT, sceneColours } from '../theme';
 import type { ObjectEdit, Placement, TransformStep } from '../types';
 import AxisSlider from './AxisSlider';
 import FacePickerDialog from './FacePickerDialog';
 
 interface RotateMoveDialogProps {
+	// Turning is easiest in 3D, moving from above.
+	startView: View;
 	file: File;
 	bedSize: BedSize;
 	supportEnabled: boolean;
@@ -149,7 +152,7 @@ function addEdgeOutlines(meshes: THREE.Mesh[]): void {
 		m.add(
 			new THREE.LineSegments(
 				new THREE.EdgesGeometry(m.geometry, 30),
-				new THREE.LineBasicMaterial({ color: 0x2a1508, transparent: true, opacity: 0.5 }),
+				new THREE.LineBasicMaterial({ color: sceneColours().edge, transparent: true, opacity: 0.5 }),
 			),
 		);
 	}
@@ -157,19 +160,20 @@ function addEdgeOutlines(meshes: THREE.Mesh[]): void {
 
 function buildScene(options: SceneOptions): SceneApi {
 	const { container, file, bed } = options;
+	const colours = sceneColours();
 	const scene = new THREE.Scene();
-	scene.background = new THREE.Color(0x14171b);
+	scene.background = new THREE.Color(colours.view);
 	const camera = new THREE.PerspectiveCamera(40, container.clientWidth / Math.max(container.clientHeight, 1), 0.5, 20000);
 	camera.up.set(0, 0, 1);
 	const renderer = new THREE.WebGLRenderer({ antialias: true });
 	renderer.setPixelRatio(window.devicePixelRatio);
 	renderer.setSize(container.clientWidth, container.clientHeight);
 	container.appendChild(renderer.domElement);
-	scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-	const key = new THREE.DirectionalLight(0xffffff, 0.8);
+	scene.add(new THREE.AmbientLight(0xffffff, 0.65 * SCENE_LIGHT));
+	const key = new THREE.DirectionalLight(0xffffff, 0.8 * SCENE_LIGHT);
 	key.position.set(1, -1, 2);
 	scene.add(key);
-	const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+	const fill = new THREE.DirectionalLight(0xffffff, 0.35 * SCENE_LIGHT);
 	fill.position.set(-1, 1, -0.5);
 	scene.add(fill);
 
@@ -180,7 +184,7 @@ function buildScene(options: SceneOptions): SceneApi {
 	const bedGroup = new THREE.Group();
 	const plane = new THREE.Mesh(
 		new THREE.PlaneGeometry(bed.width, showDepth),
-		new THREE.MeshBasicMaterial({ color: 0x1d2228, side: THREE.DoubleSide }),
+		new THREE.MeshBasicMaterial({ color: colours.plate, side: THREE.DoubleSide }),
 	);
 	plane.position.set(bedCentre.x, bedCentre.y, -0.3);
 	bedGroup.add(plane);
@@ -189,14 +193,14 @@ function buildScene(options: SceneOptions): SceneApi {
 	for (let y = 10; y < showDepth; y += 10) gridPoints.push(bed.minX, bed.minY + y, -0.2, bed.minX + bed.width, bed.minY + y, -0.2);
 	const gridGeometry = new THREE.BufferGeometry();
 	gridGeometry.setAttribute('position', new THREE.Float32BufferAttribute(gridPoints, 3));
-	bedGroup.add(new THREE.LineSegments(gridGeometry, new THREE.LineBasicMaterial({ color: 0x2a3038 })));
+	bedGroup.add(new THREE.LineSegments(gridGeometry, new THREE.LineBasicMaterial({ color: colours.grid })));
 	const outline = new THREE.BufferGeometry().setFromPoints([
 		new THREE.Vector3(bed.minX, bed.minY, -0.1),
 		new THREE.Vector3(bed.minX + bed.width, bed.minY, -0.1),
 		new THREE.Vector3(bed.minX + bed.width, bed.minY + showDepth, -0.1),
 		new THREE.Vector3(bed.minX, bed.minY + showDepth, -0.1),
 	]);
-	bedGroup.add(new THREE.LineLoop(outline, new THREE.LineBasicMaterial({ color: 0x6b7480 })));
+	bedGroup.add(new THREE.LineLoop(outline, new THREE.LineBasicMaterial({ color: colours.gridMajor })));
 	scene.add(bedGroup);
 
 	const objects: SceneObject[] = [];
@@ -869,6 +873,7 @@ function FooterButtons({
  * position into the model together.
  */
 export default function RotateMoveDialog({
+	startView,
 	file,
 	bedSize,
 	supportEnabled,
@@ -889,7 +894,7 @@ export default function RotateMoveDialog({
 	const appliedRef = useRef<ObjectState[]>([]);
 	const [loaded, setLoaded] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
-	const [view, setView] = useState<View>('3d');
+	const [view, setView] = useState<View>(startView);
 	const startPosition = useMemo(() => placement ?? defaultPlacement(bedSize, supportEnabled), [placement, bedSize, supportEnabled]);
 	const startRef = useRef(startPosition);
 	useEffect(() => {

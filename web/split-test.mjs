@@ -7,6 +7,8 @@
 // be on its first-run screen.
 
 import { chromium } from 'playwright';
+import { box, stl } from './stl-fixtures.mjs';
+import { choosePrinter, openApp } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const check = (condition, message) => {
@@ -15,21 +17,6 @@ const check = (condition, message) => {
 };
 
 // ---- models ----
-const FACES = ['1 2 4 3', '5 7 8 6', '1 5 6 2', '3 4 8 7', '1 3 7 5', '2 6 8 4'].map((f) => f.split(' ').map((n) => Number(n) - 1));
-// The triangles of a box from a corner, with its size.
-function box([x, y, z], [w, d, h]) {
-	const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [x + (i & 4 ? w : 0), y + (i & 2 ? d : 0), z + (i & 1 ? h : 0)]);
-	return FACES.flatMap(([a, b, c, e]) => [
-		[corners[a], corners[b], corners[c]],
-		[corners[a], corners[c], corners[e]],
-	]);
-}
-function stl(...boxes) {
-	const lines = boxes
-		.flat()
-		.map((t) => `facet normal 0 0 0\nouter loop\n${t.map((p) => `vertex ${p.join(' ')}`).join('\n')}\nendloop\nendfacet`);
-	return Buffer.from(`solid t\n${lines.join('\n')}\nendsolid t\n`);
-}
 const BIG = box([0, 0, 0], [30, 20, 10]);
 const SMALL = box([50, 0, 0], [10, 10, 5]);
 const FLOATING = box([0, 40, 12], [8, 8, 4]);
@@ -46,7 +33,7 @@ page.on('dialog', (d) => {
 
 const splitButton = page.getByRole('button', { name: 'Split into objects' });
 const dialog = page.getByRole('dialog', { name: /^(Split|Nothing to split)/ });
-const objectsButton = page.getByRole('button', { name: /^Objects \(/ });
+const objectsButton = page.getByRole('button', { name: /^\d+ of \d+ selected$/ });
 async function upload(name, buffer) {
 	await page.locator('input[data-model-input]').setInputFiles({ name, mimeType: 'model/stl', buffer });
 	await page.getByText(name).first().waitFor();
@@ -55,13 +42,9 @@ async function upload(name, buffer) {
 }
 
 console.log('[1/5] Opening the app ...');
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-const justMe = page.getByRole('button', { name: 'Just me (no login)' });
-if (await justMe.isVisible().catch(() => false)) await justMe.click();
-await page.waitForSelector('text=Trident Studio');
+await openApp(page, BASE_URL);
 check((await splitButton.count()) === 0, 'there is nothing to split without a model');
-await page.getByLabel('Printer vendor').selectOption({ label: 'Elegoo' });
-await page.getByLabel(/^Printer \(nozzle/).selectOption({ label: 'Elegoo Centauri Carbon 0.4 nozzle' });
+await choosePrinter(page, 'Elegoo', 'Elegoo Centauri Carbon 0.4 nozzle');
 
 console.log('[2/5] A model in one piece ...');
 await upload('cube.stl', stl(BIG));
@@ -91,14 +74,14 @@ const answer = page.waitForResponse((r) => r.url().endsWith('/split'));
 await dialog.getByRole('button', { name: 'Split', exact: true }).click();
 const split = await (await answer).json();
 await dialog.waitFor({ state: 'detached' });
-check(await objectsButton.innerText().then((t) => t === 'Objects (3 of 3 selected)'), 'the app now has three objects');
+check(await objectsButton.innerText().then((t) => t === '3 of 3 selected'), 'the app now has three objects');
 
 console.log('[4/5] Choosing and moving them one by one ...');
 await objectsButton.click();
 const picker = page.getByRole('dialog', { name: 'Objects to print' });
 await picker.getByText('bracket-set_2').first().click();
 await picker.getByRole('button', { name: /Close/ }).click();
-check(await objectsButton.innerText().then((t) => t === 'Objects (2 of 3 selected)'), 'one can be left out');
+check(await objectsButton.innerText().then((t) => t === '2 of 3 selected'), 'one can be left out');
 const objectsOf = async (id) => (await (await page.request.get(`${BASE_URL}/models/${id}/plates`)).json()).objects;
 const before = await objectsOf(split.model_id);
 check(before.length === 3 && before.every((o) => o.name.startsWith('bracket-set_')), 'the server has them under their names');

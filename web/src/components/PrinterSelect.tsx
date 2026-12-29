@@ -5,10 +5,8 @@ interface PrinterSelectProps {
 	profiles: ProfileSummary[];
 	vendor: string;
 	printerName: string;
-	processName: string;
 	onVendorChange: (vendor: string) => void;
 	onPrinterChange: (name: string) => void;
-	onProcessChange: (name: string) => void;
 	// "Import profiles…" link, and (only when an imported printer is the
 	// current one) a delete link -- see ProfileImportDialog.
 	onImportClick: () => void;
@@ -22,16 +20,13 @@ interface PrinterSelectProps {
 // Vendor the importer files user profiles under (api/app/userprofiles.py).
 const IMPORTED_VENDOR = 'My profiles';
 
-// Material/filament choice lives in FilamentSelect.tsx now, rendered
-// separately under the "Material" section -- see App.tsx.
+// The vendor and the printer; its materials and process profiles are in the windows of their own (FilamentSelect, ProcessSelect).
 export default function PrinterSelect({
 	profiles,
 	vendor,
 	printerName,
-	processName,
 	onVendorChange,
 	onPrinterChange,
-	onProcessChange,
 	onImportClick,
 	onExportClick,
 	onDeleteImportedPrinter,
@@ -42,17 +37,6 @@ export default function PrinterSelect({
 	const printers = useMemo(
 		() => profiles.filter((p) => p.vendor === vendor && p.kind === 'machine').sort((a, b) => a.name.localeCompare(b.name)),
 		[profiles, vendor],
-	);
-	// One of your own printers has no processes of its own: offer those of the vendor its chosen process
-	// belongs to (the printer it was copied from), plus your own.
-	const processVendor =
-		vendor === IMPORTED_VENDOR ? (profiles.find((p) => p.kind === 'process' && p.name === processName)?.vendor ?? vendor) : vendor;
-	const processes = useMemo(
-		() =>
-			profiles
-				.filter((p) => p.kind === 'process' && (p.vendor === processVendor || (vendor === IMPORTED_VENDOR && p.vendor === IMPORTED_VENDOR)))
-				.sort((a, b) => a.name.localeCompare(b.name)),
-		[profiles, processVendor, vendor],
 	);
 	return (
 		<div className="field-group">
@@ -108,19 +92,6 @@ export default function PrinterSelect({
 					</>
 				)}
 			</div>
-
-			<details className="advanced-process">
-				<summary>Process profile (auto-selected from printer default)</summary>
-				<label>
-					<select value={processName} disabled={!vendor} onChange={(e) => onProcessChange(e.target.value)}>
-						{processes.map((p) => (
-							<option key={p.name} value={p.name}>
-								{p.name}
-							</option>
-						))}
-					</select>
-				</label>
-			</details>
 		</div>
 	);
 }

@@ -3,7 +3,7 @@ import { deleteJob, listJobs, sendToPrinter } from '../api';
 import type { AppState, MainAppProps } from './useAppState';
 
 export function useJobActions(c: AppState & Pick<MainAppProps, never>) {
-	const { selectedPrinterId, setHistory, setCurrentJob, setViewedJobId, setViewMode } = c;
+	const { selectedPrinterId, setHistory, setCurrentJob, setViewedJobId } = c;
 
 	const handleSendToPrinter = useCallback(
 		(jobId: string, startPrint: boolean, useAms: boolean) => {
@@ -21,15 +21,11 @@ export function useJobActions(c: AppState & Pick<MainAppProps, never>) {
 						.then(setHistory)
 						.catch(() => {});
 					setCurrentJob((prev) => (prev?.id === jobId ? null : prev));
-					setViewedJobId((prev) => {
-						if (prev !== jobId) return prev;
-						setViewMode('model');
-						return null;
-					});
+					setViewedJobId((prev) => (prev === jobId ? null : prev));
 				})
 				.catch((err: Error) => alert(`Failed to delete job: ${err.message}`));
 		},
-		[setCurrentJob, setViewMode, setHistory, setViewedJobId],
+		[setCurrentJob, setHistory, setViewedJobId],
 	);
 	return { handleSendToPrinter, handleDeleteJob };
 }

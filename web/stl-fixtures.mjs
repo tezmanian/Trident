@@ -24,3 +24,20 @@ export function goodCube(size) {
 	lines.push('endsolid box');
 	return Buffer.from(lines.join('\n'));
 }
+
+const FACES = ['1 2 4 3', '5 7 8 6', '1 5 6 2', '3 4 8 7', '1 3 7 5', '2 6 8 4'].map((f) => f.split(' ').map((n) => Number(n) - 1));
+// The triangles of a box from a corner, with its size.
+export function box([x, y, z], [w, d, h]) {
+	const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [x + (i & 4 ? w : 0), y + (i & 2 ? d : 0), z + (i & 1 ? h : 0)]);
+	return FACES.flatMap(([a, b, c, e]) => [
+		[corners[a], corners[b], corners[c]],
+		[corners[a], corners[c], corners[e]],
+	]);
+}
+// An STL file of some boxes.
+export function stl(...boxes) {
+	const lines = boxes
+		.flat()
+		.map((t) => `facet normal 0 0 0\nouter loop\n${t.map((p) => `vertex ${p.join(' ')}`).join('\n')}\nendloop\nendfacet`);
+	return Buffer.from(`solid t\n${lines.join('\n')}\nendsolid t\n`);
+}

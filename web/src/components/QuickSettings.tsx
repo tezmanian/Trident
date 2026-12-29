@@ -1,4 +1,5 @@
 import type { SettingDef } from '../types';
+import FieldRow from './FieldRow';
 
 export interface QuickSettingsValues {
 	layer_height: string;
@@ -28,6 +29,7 @@ export interface QuickSettingsValues {
 }
 
 interface QuickSettingsProps {
+	group: 'quality' | 'strength' | 'support';
 	schema: SettingDef[];
 	values: QuickSettingsValues;
 	onChange: (values: QuickSettingsValues) => void;
@@ -39,20 +41,6 @@ interface QuickSettingsProps {
 	// Build plates the selected material supports; others are not offered.
 	allowedBedTypes?: string[] | null;
 }
-
-const KEYS: (keyof QuickSettingsValues)[] = [
-	'layer_height',
-	'sparse_infill_density',
-	'wall_loops',
-	'sparse_infill_pattern',
-	'curr_bed_type',
-	'enable_support',
-	'support_type',
-	'support_buildplate_only',
-	'enable_prime_tower',
-	'seam_position',
-	'brim_type',
-];
 
 // The engine's raw enum values read poorly in a dropdown ("aligned_back").
 const SEAM_LABELS: Record<string, string> = {
@@ -79,22 +67,33 @@ function findDef(schema: SettingDef[], key: string): SettingDef | undefined {
 	return schema.find((s) => s.key === key);
 }
 
-// The four settings people adjust for almost every print, kept always
-// visible per the design brief -- everything else lives in AdvancedSettings.
-export default function QuickSettings({ schema, values, onChange, isBelt, allowedBedTypes }: QuickSettingsProps) {
-	const set = (key: keyof QuickSettingsValues, value: string) => onChange({ ...values, [key]: value });
+type GroupProps = Omit<QuickSettingsProps, 'group' | 'onChange'> & { set: (key: keyof QuickSettingsValues, value: string) => void };
 
-	const patternDef = findDef(schema, 'sparse_infill_pattern');
-	const bedTypeDef = findDef(schema, 'curr_bed_type');
-	const supportTypeDef = findDef(schema, 'support_type');
-	const seamDef = findDef(schema, 'seam_position');
-	const brimDef = findDef(schema, 'brim_type');
-	const supportEnabled = values.enable_support === '1';
+// The settings people change for almost every print, in the tabs of the setup panel; every other one is on the All settings page.
+export default function QuickSettings({ group, onChange, ...props }: QuickSettingsProps) {
+	const set = (key: keyof QuickSettingsValues, value: string) => onChange({ ...props.values, [key]: value });
+	if (group === 'quality') return <Quality {...props} set={set} />;
+	return group === 'strength' ? <Strength {...props} set={set} /> : <Support {...props} set={set} />;
+}
 
+function Options({ values, labels = {} }: { values: string[]; labels?: Record<string, string> }) {
+	return values.map((v) => (
+		<option key={v} value={v}>
+			{labels[v] ?? v}
+		</option>
+	));
+}
+
+function Quality({ schema, values, set, isBelt, allowedBedTypes }: GroupProps) {
+	const brims = (findDef(schema, 'brim_type')?.enum_values ?? []).filter((v) =>
+		isBelt ? BELT_BRIM_TYPES.includes(v) : v !== 'leading_edge_only',
+	);
+	const plates = (findDef(schema, 'curr_bed_type')?.enum_values ?? [values.curr_bed_type]).filter(
+		(v) => !allowedBedTypes || allowedBedTypes.length === 0 || allowedBedTypes.includes(v),
+	);
 	return (
-		<div className="field-group">
-			<label>
-				Layer height (mm)
+		<>
+			<FieldRow label="Layer height (mm)">
 				<input
 					type="number"
 					step="0.02"
@@ -103,110 +102,81 @@ export default function QuickSettings({ schema, values, onChange, isBelt, allowe
 					value={values.layer_height}
 					onChange={(e) => set('layer_height', e.target.value)}
 				/>
-			</label>
-
-			<label>
-				Infill density: {values.sparse_infill_density}%
+			</FieldRow>
+			<FieldRow label="Seam position">
+				<select value={values.seam_position} onChange={(e) => set('seam_position', e.target.value)}>
+					<option value="">Profile default</option>
+					<Options values={findDef(schema, 'seam_position')?.enum_values ?? []} labels={SEAM_LABELS} />
+				</select>
+			</FieldRow>
+			<FieldRow label="Brim type">
+				<select value={values.brim_type} onChange={(e) => set('brim_type', e.target.value)}>
+					<option value="">Profile default</option>
+					<Options values={brims} labels={BRIM_LABELS} />
+				</select>
+			</FieldRow>
+			<FieldRow label="Build plate">
+				<select value={values.curr_bed_type} onChange={(e) => set('curr_bed_type', e.target.value)}>
+					<Options values={plates} />
+				</select>
+			</FieldRow>
+			<FieldRow label="Enable prime/wipe tower">
 				<input
-					type="range"
+					type="checkbox"
+					checked={values.enable_prime_tower === '1'}
+					onChange={(e) => set('enable_prime_tower', e.target.checked ? '1' : '0')}
+				/>
+			</FieldRow>
+		</>
+	);
+}
+
+function Strength({ schema, values, set }: GroupProps) {
+	return (
+		<>
+			<FieldRow label="Wall loops">
+				<input type="number" step="1" min="1" max="10" value={values.wall_loops} onChange={(e) => set('wall_loops', e.target.value)} />
+			</FieldRow>
+			<FieldRow label="Infill density (%)">
+				<input
+					type="number"
 					min="0"
 					max="100"
 					step="5"
 					value={values.sparse_infill_density}
 					onChange={(e) => set('sparse_infill_density', e.target.value)}
 				/>
-			</label>
-
-			<label>
-				Wall loops
-				<input type="number" step="1" min="1" max="10" value={values.wall_loops} onChange={(e) => set('wall_loops', e.target.value)} />
-			</label>
-
-			<label>
-				Infill pattern
+			</FieldRow>
+			<FieldRow label="Infill pattern">
 				<select value={values.sparse_infill_pattern} onChange={(e) => set('sparse_infill_pattern', e.target.value)}>
-					{(patternDef?.enum_values ?? [values.sparse_infill_pattern]).map((v) => (
-						<option key={v} value={v}>
-							{v}
-						</option>
-					))}
+					<Options values={findDef(schema, 'sparse_infill_pattern')?.enum_values ?? [values.sparse_infill_pattern]} />
 				</select>
-			</label>
+			</FieldRow>
+		</>
+	);
+}
 
-			<label>
-				Seam position
-				<select value={values.seam_position} onChange={(e) => set('seam_position', e.target.value)}>
-					<option value="">Profile default</option>
-					{(seamDef?.enum_values ?? []).map((v) => (
-						<option key={v} value={v}>
-							{SEAM_LABELS[v] ?? v}
-						</option>
-					))}
+function Support({ schema, values, set }: GroupProps) {
+	const enabled = values.enable_support === '1';
+	return (
+		<>
+			<FieldRow label="Enable support">
+				<input type="checkbox" checked={enabled} onChange={(e) => set('enable_support', e.target.checked ? '1' : '0')} />
+			</FieldRow>
+			<FieldRow label="Support type">
+				<select value={values.support_type} disabled={!enabled} onChange={(e) => set('support_type', e.target.value)}>
+					<Options values={findDef(schema, 'support_type')?.enum_values ?? [values.support_type]} />
 				</select>
-			</label>
-
-			<label>
-				Brim type
-				<select value={values.brim_type} onChange={(e) => set('brim_type', e.target.value)}>
-					<option value="">Profile default</option>
-					{(brimDef?.enum_values ?? [])
-						.filter((v) => (isBelt ? BELT_BRIM_TYPES.includes(v) : v !== 'leading_edge_only'))
-						.map((v) => (
-							<option key={v} value={v}>
-								{BRIM_LABELS[v] ?? v}
-							</option>
-						))}
-				</select>
-			</label>
-
-			<label>
-				Build plate
-				<select value={values.curr_bed_type} onChange={(e) => set('curr_bed_type', e.target.value)}>
-					{(bedTypeDef?.enum_values ?? [values.curr_bed_type])
-						.filter((v) => !allowedBedTypes || allowedBedTypes.length === 0 || allowedBedTypes.includes(v))
-						.map((v) => (
-							<option key={v} value={v}>
-								{v}
-							</option>
-						))}
-				</select>
-			</label>
-
-			<label className="checkbox-label">
-				<input type="checkbox" checked={supportEnabled} onChange={(e) => set('enable_support', e.target.checked ? '1' : '0')} />
-				Enable support
-			</label>
-
-			<label>
-				Support type
-				<select value={values.support_type} disabled={!supportEnabled} onChange={(e) => set('support_type', e.target.value)}>
-					{(supportTypeDef?.enum_values ?? [values.support_type]).map((v) => (
-						<option key={v} value={v}>
-							{v}
-						</option>
-					))}
-				</select>
-			</label>
-
-			<label className="checkbox-label">
+			</FieldRow>
+			<FieldRow label="Support on build plate only">
 				<input
 					type="checkbox"
 					checked={values.support_buildplate_only === '1'}
-					disabled={!supportEnabled}
+					disabled={!enabled}
 					onChange={(e) => set('support_buildplate_only', e.target.checked ? '1' : '0')}
 				/>
-				Support on build plate only
-			</label>
-
-			<label className="checkbox-label">
-				<input
-					type="checkbox"
-					checked={values.enable_prime_tower === '1'}
-					onChange={(e) => set('enable_prime_tower', e.target.checked ? '1' : '0')}
-				/>
-				Enable prime/wipe tower
-			</label>
-		</div>
+			</FieldRow>
+		</>
 	);
 }
 
@@ -231,5 +201,3 @@ export function defaultQuickSettings(schema: SettingDef[]): QuickSettingsValues 
 		brim_type: '',
 	};
 }
-
-export { KEYS as QUICK_SETTING_KEYS };

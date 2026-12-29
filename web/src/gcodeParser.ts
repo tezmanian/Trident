@@ -33,6 +33,8 @@ export interface GcodeLayer {
 
 export interface ParsedGcode {
 	layers: GcodeLayer[];
+	// How long the print takes, from its first "M73 P0 R90" (the minutes left at the start); null when the G-code has none.
+	printMinutes: number | null;
 }
 
 function parseArgs(parts: string[]): Map<string, number> {
@@ -58,6 +60,7 @@ const FEATURE_COMMENT = /^;\s?(?:TYPE|FEATURE):\s*(.*)$/;
  */
 class GcodeReader {
 	readonly layers: GcodeLayer[] = [];
+	printMinutes: number | null = null;
 	private currentLayer: GcodeLayer | null = null;
 	private x = 0;
 	private y = 0;
@@ -132,6 +135,7 @@ class GcodeReader {
 		const cmd = parts[0].toUpperCase();
 		if (cmd === 'M83' || cmd === 'M82') this.relativeE = cmd === 'M83';
 		else if (cmd === 'G92') this.reset(parseArgs(parts));
+		else if (cmd === 'M73') this.printMinutes ??= parseArgs(parts).get('R') ?? null;
 		else if (cmd === 'G0' || cmd === 'G1') this.move(parseArgs(parts), layer);
 	}
 
@@ -200,5 +204,5 @@ class GcodeReader {
 export function parseGcode(text: string, beltTransform?: BeltTransform | null): ParsedGcode {
 	const reader = new GcodeReader(beltTransform);
 	for (const rawLine of text.split('\n')) reader.line(rawLine);
-	return { layers: reader.layers.filter((l) => l.segments.length > 0) };
+	return { layers: reader.layers.filter((l) => l.segments.length > 0), printMinutes: reader.printMinutes };
 }

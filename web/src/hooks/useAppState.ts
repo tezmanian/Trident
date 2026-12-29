@@ -39,7 +39,8 @@ export function useAppState({ authStatus }: Pick<MainAppProps, 'authStatus'>) {
 	const [printerDialog, setPrinterDialog] = useState<{ mode: 'create' | 'edit' } | null>(null);
 	const [pendingPrinter, setPendingPrinter] = useState<string | null>(null);
 	// The "Rotate and move" window (RotateMoveDialog).
-	const [rotateMoveOpen, setRotateMoveOpen] = useState(false);
+	// The Rotate and move window, and the view it opens with.
+	const [rotateMoveOpen, setRotateMoveOpen] = useState<'3d' | 'top' | null>(null);
 	// The "New material" / "Edit material" form, opened from a material slot.
 	const [materialDialog, setMaterialDialog] = useState<{
 		mode: 'create' | 'edit';
@@ -194,16 +195,6 @@ export function useAppState({ authStatus }: Pick<MainAppProps, 'authStatus'>) {
 	// correct regardless of ambient UI selection state.
 	const [viewedJobBeltTransform, setViewedJobBeltTransform] = useState<BeltTransform | null>(null);
 
-	// Collapsed by default once a saved printer/material/settings profile is
-	// actually picked (nothing left to configure), expanded otherwise. Only
-	// *changes* to the selection force the collapse state -- toggling the
-	// <details> manually afterward (e.g. to peek at or tweak a selected
-	// profile) sticks until the selection changes again, rather than
-	// snapping back on every render.
-	const [printerSettingsOpen, setPrinterSettingsOpen] = useState(!selectedPrinterId);
-	const [materialSectionOpen, setMaterialSectionOpen] = useState(!selectedMaterialId);
-	const [settingsSectionOpen, setSettingsSectionOpen] = useState(!selectedSettingsProfileId);
-
 	// Read via refs (not state) inside applyMaterialProfile below, so that
 	// callback's identity stays stable regardless of when the catalog's own
 	// nozzle data happens to arrive -- applySavedPrinter fetches it
@@ -350,12 +341,6 @@ export function useAppState({ authStatus }: Pick<MainAppProps, 'authStatus'>) {
 		setViewMode,
 		viewedJobBeltTransform,
 		setViewedJobBeltTransform,
-		printerSettingsOpen,
-		setPrinterSettingsOpen,
-		materialSectionOpen,
-		setMaterialSectionOpen,
-		settingsSectionOpen,
-		setSettingsSectionOpen,
 		nozzleDiametersRef,
 		nozzleTypesRef,
 		pollRef,

@@ -12,7 +12,7 @@ FastAPI API (`api/`) and a React web UI (`web/`), shipped as one container. Lice
   which also holds the resin/MSLA engine). Engine changes are made and merged **there**, then Trident moves to them in a small
   pin-only PR (change the submodule commit, nothing else).
 - FDM and resin share the job API: `POST /jobs` takes `technology` (`fdm` default, `resin`). Resin code is in `api/app/resin.py`,
-  `resin_runner.py`, `routers/resin.py` and, in the web app, `hooks/useResin.ts`, `resinSettings.ts` and `components/ResinPanel.tsx`.
+  `resin_runner.py`, `routers/resin.py` and, in the web app, `hooks/useResin.ts`, `resinSettings.ts` and `components/Resin*.tsx`.
 
 ## Workflow rules (from the user)
 
@@ -22,7 +22,7 @@ FastAPI API (`api/`) and a React web UI (`web/`), shipped as one container. Lice
    3. Implement until it passes, then refactor.
    4. A test written after the code is mutation-checked: break the code and see the test fail.
    API tests are in `api/tests` (fast, no engine; `api/tests_slicer` runs the real binary). `scripts/slicer-tests.sh <image>` runs the real-slicer ones in an image that has the engine. Browser behaviour is tested by the Playwright
-   scripts in `web/` (`smoke-test.mjs`, `keys-test.mjs`, `resin-test.mjs`, `viewer-test.mjs`), each run against a *running* container.
+   scripts in `web/` (`look-test.mjs`, `smoke-test.mjs`, `keys-test.mjs`, `resin-test.mjs`, `viewer-test.mjs`), each run against a *running* container.
 2. **Every change is a new branch and a new PR** off up-to-date `origin/master`, for the user to merge. Never push to `master`, never
    force-push it, never merge for the user. Follow-up work after a merged PR gets a fresh branch and a fresh PR. Say so when a PR
    contains another PR's merge, and avoid stacking PRs on unmerged branches.
@@ -66,14 +66,14 @@ cd web && npm run dev                      # Vite on :5173, talking to an API on
   `--network host -e SMOKE_BASE_URL=http://localhost:<port>`.
 - **Run biome from `web/`**, not from the repository root's parent or a bare mount: its config is `biome.json` at the repository root, and
   running it where it is not found reformats every file with the defaults.
-- A fresh container is on the first-run screen (choose "Just me (no login)"); `keys-test.mjs` needs a container that has just started.
+- A fresh container is on the first-run screen (choose "Just me" and Start; `openApp` in `web/test-app.mjs` does it); `keys-test.mjs` needs a container that has just started.
 - The full API test run takes about 12 minutes; run it in the background.
 - Engine images for testing are built by layering a fresh engine build over a Trident image (see Pseudorca's `scripts/pseudorca/build-candidate.sh`);
   a full Dockerfile build takes about an hour.
 
 ## The Printers page (live Klipper state)
 - Server: `klipper_status.status_from_klipper` (pure) turns Moonraker's objects-query `status` into what the page shows; `printhost.read_status` (asks the objects list, then only the print objects and the heaters and sensors), `print_control` (**only pause, resume and cancel**, checked before anything is sent), `webcam_list` and `webcam_snapshot` (the printer's key goes only to the printer's own address, never to a camera elsewhere) are the Moonraker side; routes are in routers/printers.py (all need a saved printer with host_type moonraker). Tests use `tests/fixtures/klipper_u1_status.json` (trimmed from a real response).
-- Web: `PrintersButton` (header) opens `PrintersPanel`, one `PrinterCard` per saved Klipper printer; `usePrinterStatus` polls every 3 s only while a card is mounted, `PrinterCam` renews a webcam picture about once a second (each picture loads out of sight and is swapped in), `printerStatus.ts` holds the pure labels and text. `web/printers-test.mjs` runs it against a fake Moonraker.
+- Web: `PrintersPage` is one of the three areas, with one `PrinterCard` per saved Klipper or Bambu printer; `usePrinterStatus` polls every 3 s only while a card is mounted and the tab is in view (the header asks the chosen printer every 15 s), `PrinterCam` renews a webcam picture about once a second (each picture loads out of sight and is swapped in), `printerStatus.ts` holds the pure labels and text. `web/printers-test.mjs` runs it against a fake Moonraker.
 
 ## Bambu printers (LAN / Developer mode)
 - A saved printer with `host_type` bambu keeps the IP address in `print_host` (it may carry `:port` for the MQTT port, `split_host`), the **serial number in `device_id`** and the **LAN access code in `printhost_apikey`** (never sent back). `bambu_link.py` is the MQTT link (TLS on 8883, user bblp; `PahoTransport` is behind a small interface so tests use a fake; links are kept per printer and reaped after a minute idle; a P1/A1 sends only changed values, so the report is merged), `bambu_status.py` turns a report into the same status shape as `klipper_status.py`, `bambu_send.py` uploads the sliced 3MF by implicit FTPS (990, `ImplicitFtps`: wrapped before the greeting, TLS session reused for data) and builds the `project_file` start command, and `bambu_camera.py` takes one picture (an A1/P1: the TLS JPEG socket on 6000; an X1/H2: one frame of the RTSPS stream on 322 through PyAV). Only pause/resume/cancel and the start command can be sent (`BambuLink.control`, `start_print`).
@@ -85,6 +85,7 @@ cd web && npm run dev                      # Vite on :5173, talking to an API on
 - `tests_slicer/test_split.py` has the real slicer load and slice the result.
 
 ## API and web conventions
+- Colours come from the CSS variables in `web/src/index.css` (3D scenes: `web/src/theme.ts`), and everything new works in both themes, by keyboard and on a phone: extend `web/look-test.mjs` with it.
 - Jobs are stored as free-form records (`jobstore`, SQLite); new job kinds go in the existing `result` and `setting_overrides`, not new columns.
 - The web app's state lives in `hooks/useAppState.ts`; each hook next to it does one job and `useAppController.ts` calls them in order.
   Pure logic that needs no React goes in plain modules (`appHelpers.ts`, `sliceRequest.ts`, `resinSettings.ts`).

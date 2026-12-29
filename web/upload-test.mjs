@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { openApp } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const browser = await chromium.launch();
@@ -17,10 +18,7 @@ const check = (ok, what) => {
 	if (!ok) failed = true;
 };
 
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-const justMe = page.getByRole('button', { name: 'Just me (no login)' });
-if (await justMe.isVisible().catch(() => false)) await justMe.click();
-await page.waitForSelector('text=Trident Studio');
+await openApp(page, BASE_URL);
 
 const accept = await page.locator('input[data-model-input]').getAttribute('accept');
 check(

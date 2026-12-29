@@ -1,4 +1,5 @@
 import './App.css';
+import './dialogs.css';
 import LoginGate from './components/LoginGate';
 import MainView from './components/MainView';
 import SetupGate from './components/SetupGate';

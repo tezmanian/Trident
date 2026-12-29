@@ -8,10 +8,7 @@ interface SendToPrinterControlProps {
 	onSend: (jobId: string, startPrint: boolean, useAms: boolean) => Promise<unknown>;
 }
 
-// Rendered alongside GcodeViewer (App.tsx), not buried down in JobPanel's
-// settings column -- slicing scrolls the page back to the G-code view, so
-// anything you'd want to do right after (download, send) needs to live up
-// there too, or it's an extra scroll back down every single time.
+// Sending the sliced print to the chosen printer, beside its preview: store the file there, or start it too.
 export default function SendToPrinterControl({ printer, jobId, onSend }: SendToPrinterControlProps) {
 	const [startPrint, setStartPrint] = useState(false);
 	// A Bambu printer can print from its AMS (the first slot) instead of the spool on its back.
@@ -51,12 +48,23 @@ export default function SendToPrinterControl({ printer, jobId, onSend }: SendToP
 	};
 
 	return (
-		<div className="send-to-printer">
-			{canStart && (
-				<label className="checkbox-label">
-					<input type="checkbox" checked={startPrint} onChange={(e) => setStartPrint(e.target.checked)} />
-					Start printing immediately{viaPlugin ? " (experimental: Bambu's plug-in starts it)" : ''}
-				</label>
+		<section className="section" aria-label="Printer">
+			<h2>Printer</h2>
+			{canStart ? (
+				<fieldset className="plain-set">
+					<legend>After sending</legend>
+					<label className="radio-card">
+						<input type="radio" name="after-sending" checked={!startPrint} onChange={() => setStartPrint(false)} />
+						Store the file only
+					</label>
+					<label className="radio-card">
+						<input type="radio" name="after-sending" checked={startPrint} onChange={() => setStartPrint(true)} />
+						Start printing
+						{viaPlugin && <small>Experimental: Bambu's plug-in starts it</small>}
+					</label>
+				</fieldset>
+			) : (
+				result !== 'sent' && <div className="note">This sends the file only: you start the print on {printer.name}.</div>
 			)}
 			{canStart && printer.host_type === 'bambu' && (
 				<label className="checkbox-label">
@@ -64,16 +72,18 @@ export default function SendToPrinterControl({ printer, jobId, onSend }: SendToP
 					Print from the AMS (its first slot)
 				</label>
 			)}
-			<button type="button" className="preview-button" disabled={busy} onClick={send}>
+			{starting && <div className="note">Check that the plate is empty and filament is loaded.</div>}
+			<button type="button" className="wide-button" disabled={busy} onClick={send}>
 				{busy ? (starting ? 'Sending and starting…' : 'Sending…') : `Send to ${printer.name}`}
 			</button>
-			{!canStart && result !== 'sent' && <div className="job-hint">This sends the file only: you start the print on {printer.name}.</div>}
-			{result === 'sent' && (
-				<div className="job-hint">
-					{!canStart || !startPrint ? `Sent to ${printer.name}. Start it from the printer's screen.` : `Sent to ${printer.name}.`}
-				</div>
-			)}
-			{result === 'error' && <div className="job-error">{error}</div>}
-		</div>
+			<div role="status">
+				{result === 'sent' && (
+					<div className="job-hint">
+						{!canStart || !startPrint ? `Sent to ${printer.name}. Start it from the printer's screen.` : `Sent to ${printer.name}.`}
+					</div>
+				)}
+				{result === 'error' && <div className="job-error">{error}</div>}
+			</div>
+		</section>
 	);
 }

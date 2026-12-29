@@ -14,8 +14,10 @@
 		"audit": "npm audit --omit=dev --audit-level=low",
 		"preview": "vite preview",
 		"test:parser": "node gcode-parser-test.mjs",
+		"test:setup": "node setup-logic-test.mjs",
 		"test:mixing": "node mixed-colours-test.mjs",
 		"smoke": "node smoke-test.mjs",
+		"smoke:look": "node look-test.mjs",
 		"smoke:keys": "node keys-test.mjs",
 		"smoke:bambu": "node bambu-test.mjs",
 		"smoke:klipper": "node klipper-test.mjs",
@@ -27,6 +29,7 @@
 		"smoke:viewer": "node viewer-test.mjs"
 	},
 	"dependencies": {
+		"@fontsource-variable/inter": "^6.0.1",
 		"@types/three": "^0.187.0",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",

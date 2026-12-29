@@ -11,6 +11,7 @@
 
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { closeWindow, openApp, openWindow, slicePlate } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const consoleErrors = [];
@@ -25,8 +26,7 @@ page.on('console', (msg) => {
 page.on('pageerror', (err) => pageErrors.push(String(err)));
 
 console.log(`[1/8] Loading ${BASE_URL} ...`);
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-await page.waitForSelector('text=Trident Studio', { timeout: 10000 });
+await openApp(page, BASE_URL);
 await page.screenshot({ path: 'smoke-1-initial.png' });
 
 console.log('[2/8] Uploading test STL ...');
@@ -39,56 +39,46 @@ const canvasCount = await page.locator('.viewer canvas').count();
 console.log(`   viewer canvas present: ${canvasCount > 0}`);
 
 console.log('[3/8] Selecting a printer vendor ...');
-const vendorSelect = page.locator('select').first();
-const vendorOptions = await vendorSelect.locator('option').allTextContents();
-const firstRealVendor = vendorOptions.find((v) => v && !v.includes('Select'));
-if (!firstRealVendor) throw new Error('No vendor options loaded');
-await vendorSelect.selectOption({ label: firstRealVendor });
-console.log(`   vendor: ${firstRealVendor}`);
+const printerWindow = await openWindow(page, 'Printer');
+const vendorSelect = printerWindow.getByLabel('Printer vendor');
+const firstOption = async (select) => {
+	const real = select.locator('option:not([value=""])');
+	await real.first().waitFor({ state: 'attached', timeout: 10000 });
+	return real.first().innerText();
+};
+const vendor = await firstOption(vendorSelect);
+await vendorSelect.selectOption({ label: vendor });
+console.log(`   vendor: ${vendor}`);
 
 console.log('[4/8] Selecting a printer ...');
-const printerSelect = page.locator('select').nth(1);
-await page.waitForFunction((sel) => document.querySelectorAll(sel)[1]?.options.length > 1, 'select', { timeout: 10000 });
-const printerOptions = await printerSelect.locator('option').allTextContents();
-const firstPrinter = printerOptions.find((v) => v && !v.includes('Select') && !v.includes('Pick'));
-if (!firstPrinter) throw new Error(`No printer options loaded for vendor ${firstRealVendor}`);
-await printerSelect.selectOption({ label: firstPrinter });
-console.log(`   printer: ${firstPrinter}`);
+const printerSelect = printerWindow.getByLabel(/^Printer \(nozzle/);
+const printer = await firstOption(printerSelect);
+await printerSelect.selectOption({ label: printer });
+console.log(`   printer: ${printer}`);
+await closeWindow(page, 'Printer');
 
-console.log('[5/8] Waiting for auto-filled material/process defaults ...');
+console.log('[5/8] Checking the auto-filled material/process defaults ...');
 await page.waitForTimeout(1500);
-const materialSelect = page.locator('.field-group select[size]');
+const materialWindow = await openWindow(page, 'Material');
+const materialSelect = materialWindow.locator('select[size]');
 const materialValue = await materialSelect.inputValue().catch(() => '');
 console.log(`   material auto-selected: ${materialValue || '(none -- picking first result)'}`);
-if (!materialValue) {
-	const firstMaterial = await materialSelect.locator('option').first().textContent();
-	if (firstMaterial) await materialSelect.selectOption({ label: firstMaterial });
-}
+if (!materialValue) await materialSelect.selectOption({ index: 0 });
 await page.screenshot({ path: 'smoke-3-selections.png' });
+await closeWindow(page, 'Material');
 
-console.log('[6/8] Adjusting quick settings ...');
-await page.locator('input[type="range"]').fill('30');
+console.log('[6/8] Adjusting common settings ...');
+await page.getByRole('tab', { name: 'Strength' }).click();
+await page.getByLabel('Infill density (%)').fill('30');
 await page.screenshot({ path: 'smoke-4-settings.png' });
 
-console.log('[7/8] Clicking Slice ...');
-const sliceButton = page.locator('button.slice-button');
-await sliceButton.click();
-await page.waitForSelector('.status-badge', { timeout: 10000 });
+console.log('[7/8] Clicking Slice and waiting for the result (up to 90s) ...');
+const result = await slicePlate(page, 90000);
 
-console.log('[8/8] Waiting for job to finish (up to 90s) ...');
-await page
-	.waitForSelector('.status-succeeded, .status-failed', { timeout: 90000 })
-	.catch(() => console.log('   (job still running after 90s -- not necessarily a failure)'));
+console.log('[8/8] Looking at the result ...');
+await result.getByText('Filament', { exact: true }).waitFor();
+await page.getByRole('slider', { name: 'Layer shown' }).waitFor({ timeout: 30000 });
 await page.screenshot({ path: 'smoke-5-result.png' });
-const statusText = await page.locator('.status-badge').first().textContent();
-console.log(`   final status: ${statusText}`);
-if (statusText === 'failed') {
-	const errorText = await page
-		.locator('.job-error')
-		.textContent()
-		.catch(() => null);
-	console.log(`   error detail: ${errorText}`);
-}
 
 await browser.close();
 

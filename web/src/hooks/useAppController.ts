@@ -1,4 +1,5 @@
 import { type MainAppProps, useAppState } from './useAppState';
+import { useArea } from './useArea';
 import { useBedTypes } from './useBedTypes';
 import { useBeltRow } from './useBeltRow';
 import { useBrim } from './useBrim';
@@ -11,6 +12,7 @@ import { useMixedColours } from './useMixedColours';
 import { useModelOps } from './useModelOps';
 import { useModelUpload } from './useModelUpload';
 import { useNozzleRefs } from './useNozzleRefs';
+import { useObjectPlace } from './useObjectPlace';
 import { useObjectsView } from './useObjectsView';
 import { useOpenModelFromUrl } from './useOpenModelFromUrl';
 import { usePlateShown } from './usePlateShown';
@@ -19,6 +21,7 @@ import { usePrimeTower } from './usePrimeTower';
 import { usePrinterChoice } from './usePrinterChoice';
 import { usePrinterCrud } from './usePrinterCrud';
 import { usePrinterPending } from './usePrinterPending';
+import { usePrintSettings } from './usePrintSettings';
 import { useProfileApply } from './useProfileApply';
 import { useProfileHandlers } from './useProfileHandlers';
 import { useProfileLists } from './useProfileLists';
@@ -29,7 +32,6 @@ import { useRoles } from './useRoles';
 import { useSavedPrinterApply } from './useSavedPrinterApply';
 import { useScaleApply } from './useScaleApply';
 import { useScaleFit } from './useScaleFit';
-import { useSectionOpen } from './useSectionOpen';
 import { useSelection } from './useSelection';
 import { useSettingsCrud } from './useSettingsCrud';
 import { useSignature } from './useSignature';
@@ -48,7 +50,7 @@ export function useAppController(props: MainAppProps) {
 	const primeTower = usePrimeTower({ ...props, ...state });
 	const viewedJob = useViewedJob({ ...props, ...state });
 	const selection = useSelection({ ...props, ...state });
-	useSectionOpen({ ...props, ...state });
+	const areas = useArea({ ...state, resin });
 	const jobActions = useJobActions({ ...props, ...state });
 	useCatalogLoad({ ...props, ...state });
 	useNozzleRefs({ ...props, ...state });
@@ -59,6 +61,7 @@ export function useAppController(props: MainAppProps) {
 	const modelOps = useModelOps({ ...props, ...state, ...modelUpload });
 	const splitting = useSplit({ ...props, ...state, ...modelUpload });
 	const objectsView = useObjectsView({ ...props, ...state });
+	const objectPlace = useObjectPlace({ ...state, ...modelOps, ...objectsView });
 	const beltRow = useBeltRow({ ...props, ...state, ...objectsView });
 	const scaleFit = useScaleFit({ ...props, ...state, ...objectsView, ...beltRow });
 	const scaleApply = useScaleApply({ ...props, ...state, ...modelUpload, ...scaleFit });
@@ -68,6 +71,7 @@ export function useAppController(props: MainAppProps) {
 	useBrim({ ...props, ...state });
 	const bedTypes = useBedTypes({ ...props, ...state });
 	const profileHandlers = useProfileHandlers({ ...props, ...state });
+	const printSettings = usePrintSettings({ ...state, ...selection, ...profileHandlers });
 	const slotHandlers = useSlotHandlers({ ...props, ...state, ...profileHandlers });
 	const savedPrinterApply = useSavedPrinterApply({ ...props, ...state, resin });
 	const printerCrud = usePrinterCrud({ ...props, ...state, resin });
@@ -89,12 +93,14 @@ export function useAppController(props: MainAppProps) {
 		...primeTower,
 		...viewedJob,
 		...selection,
+		...areas,
 		...jobActions,
 		...profileApply,
 		...modelUpload,
 		...modelOps,
 		...splitting,
 		...objectsView,
+		...objectPlace,
 		...beltRow,
 		...scaleFit,
 		...scaleApply,
@@ -103,6 +109,7 @@ export function useAppController(props: MainAppProps) {
 		...vendorChange,
 		...bedTypes,
 		...profileHandlers,
+		...printSettings,
 		...slotHandlers,
 		...savedPrinterApply,
 		...printerCrud,
