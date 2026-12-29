@@ -1,5 +1,6 @@
 // Browser check that the model preview draws a whole solid, also when the file's triangles are wound the wrong way
-// (the slicer repairs that on load, and the preview must not show holes where it did). Uploads a cube with two sides
+// (the slicer repairs that on load, and the preview must not show holes where it did), and that it draws a model once instead of
+// starting over all the time. Uploads a cube with two sides
 // wound inward (fixtures/test-cube.stl) and a correct one, and compares how much model each preview draws. Needs a
 // *running* container and Playwright's browsers:
 //
@@ -54,12 +55,25 @@ async function show(name, buffer) {
 	await page.waitForSelector('text=Ready to slice', { timeout: 15000 });
 }
 
-console.log('[1/2] A correctly wound cube ...');
+console.log('[1/3] The preview comes to rest ...');
 await show('good.stl', goodCube(20));
+await page.waitForTimeout(1500);
+await page.evaluate(() => {
+	window.canvasesAdded = 0;
+	const hasCanvas = (node) => node.nodeName === 'CANVAS' || node.querySelector?.('canvas');
+	new MutationObserver((changes) => {
+		for (const change of changes) window.canvasesAdded += [...change.addedNodes].filter(hasCanvas).length;
+	}).observe(document.body, { childList: true, subtree: true });
+});
+await page.waitForTimeout(3000);
+const again = await page.evaluate(() => window.canvasesAdded);
+check(again === 0, `a model that does not change is not drawn anew (${again} times in 3 s)`);
+
+console.log('[2/3] A correctly wound cube ...');
 const good = await modelPixels();
 check(good > 5000, `the preview draws the cube (${good} px)`);
 
-console.log('[2/2] A cube with two sides wound inward ...');
+console.log('[3/3] A cube with two sides wound inward ...');
 await show('flipped.stl', readFileSync(path.resolve('fixtures/test-cube.stl')));
 const flipped = await modelPixels();
 check(Math.abs(flipped - good) / good < 0.05, `it draws as much as the correct one (${flipped} px against ${good} px)`);
