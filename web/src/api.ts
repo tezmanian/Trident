@@ -20,6 +20,7 @@ import type {
 	MyResinPrinterRequest,
 	MyResinRequest,
 	ObjectEdit,
+	ObjectParts,
 	PrintAction,
 	PrinterCamera,
 	PrinterConnection,
@@ -40,6 +41,7 @@ import type {
 	SettingsProfileRecord,
 	SettingsProfileUpdateRequest,
 	SettingsSchema,
+	SplitResponse,
 	ThreeMfInspection,
 	TransformStep,
 } from './types';
@@ -94,6 +96,16 @@ export function transformModel(modelId: string, steps: TransformStep[]): Promise
 // Turn and place the objects of a multi-object .3mf one by one (api/app/routers/models.py).
 export function transformObjects(modelId: string, objects: ObjectEdit[]): Promise<ModelUploadResponse> {
 	return postJson(`/models/${encodeURIComponent(modelId)}/transform-objects`, { objects });
+}
+
+// The parts each object of a model would be split into.
+export function getModelParts(modelId: string): Promise<ObjectParts[]> {
+	return request(`/models/${encodeURIComponent(modelId)}/parts`);
+}
+
+// Make an object of each part; the result is a new .3mf model (the original is left alone).
+export function splitModel(modelId: string, objects: number[], setDown: boolean): Promise<SplitResponse> {
+	return postJson(`/models/${encodeURIComponent(modelId)}/split`, { objects, set_down: setDown });
 }
 
 export function importProfiles(files: File[], overwrite: boolean): Promise<ImportResult> {
