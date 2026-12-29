@@ -94,7 +94,7 @@ class ModelUploadResponse(BaseModel):
 
 
 class SplitResponse(ModelUploadResponse):
-    """The new model a split made."""
+    """The new model that splitting or cutting made."""
 
     # Pairs of objects whose boxes take up the same space, so they may run into each other when printed.
     overlapping: list[tuple[str, str]] = Field(default_factory=list)
@@ -368,6 +368,29 @@ class SplitRequest(BaseModel):
     objects: list[int] | None = None
     # Put parts that float above the plate down on it, each where it is.
     set_down: bool = True
+
+
+class CutRequest(BaseModel):
+    """Body of POST /models/{id}/cut: one straight cut through a whole object, as it stands on the plate."""
+
+    object: int = Field(default=0, ge=0)  # by its index
+    # The direction the cut is placed along, and how far from the object's low side: its left, front or bottom.
+    axis: Literal["x", "y", "z"] = "z"
+    at_mm: float = Field(gt=0, allow_inf_nan=False)
+    # Leans the cut, around the point in the middle of it. A cut placed along z leans to the side.
+    tilt_deg: float = Field(default=0, ge=-60, le=60, allow_inf_nan=False)
+    # The first half is the one at the low side.
+    keep: Literal["both", "first", "second"] = "both"
+    # Turn each half so that it stands on its cut face.
+    lay_flat: bool = False
+
+
+class CutCheck(BaseModel):
+    """Whether an object can be cut (GET /models/{id}/cut-check)."""
+
+    index: int
+    name: str
+    reason: str | None = None  # why not
 
 
 class ThreeMfInspection(BaseModel):

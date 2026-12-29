@@ -43,6 +43,11 @@ machine that has no slicer installed.
   can then leave out, turn and move one by one. The parts are listed with their sizes first, floating ones can be set down on
   the plate, colours and settings stay with them, and the uploaded file is kept. An object with modifiers or support blockers
   stays whole. (Also `GET /models/{id}/parts` and `POST /models/{id}/split`.)
+- **Cut.** One straight cut through an object, for a model that is larger than the plate or prints better in two pieces. Drag the
+  plane in a preview or type its place and tilt; the size of each half is shown, and whether it fits the plate. Keep both halves
+  or one, standing as they were or lying on their cut faces. The uploaded file is kept, and "Back to the cut" returns to it. A
+  model whose surface has holes is refused, with the reason; one of several parts is split into objects first.
+  (Also `GET /models/{id}/cut-check` and `POST /models/{id}/cut`.)
 - **Rotate and move.** A preview of your plate with sliders to place the model and to turn it on each axis, plus
   "Lay flat" and "Pick a face" (choose the face that should sit on the plate in a window of its own, and the plate is
   see-through so you can pick the underside). Works for 3MF files too. For a file with several objects, pick one and

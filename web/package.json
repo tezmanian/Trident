@@ -23,6 +23,7 @@
 		"smoke:upload": "node upload-test.mjs",
 		"smoke:mixing": "node mixing-test.mjs",
 		"smoke:split": "node split-test.mjs",
+		"smoke:cut": "node cut-test.mjs",
 		"smoke:resin": "node resin-test.mjs",
 		"smoke:viewer": "node viewer-test.mjs"
 	},

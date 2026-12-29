@@ -1,5 +1,6 @@
 import { IMPORTED_VENDOR } from '../appHelpers';
 import type { AppCtx } from '../hooks/useAppController';
+import CutDialog from './CutDialog';
 import ExportDialog from './ExportDialog';
 import MaterialDialog from './MaterialDialog';
 import PrinterDialog from './PrinterDialog';
@@ -10,6 +11,11 @@ export default function MainDialogs({ c }: { c: AppCtx }) {
 	const {
 		importOpen,
 		setImportOpen,
+		modelId,
+		cutOpen,
+		setCutOpen,
+		cutAgain,
+		handleCut,
 		refreshProfiles,
 		exportOpen,
 		setExportOpen,
@@ -78,6 +84,17 @@ export default function MainDialogs({ c }: { c: AppCtx }) {
 					onTransformObjects={handleTransformObjects}
 					onAutoOrient={() => runModelOp('orient')}
 					onAutoArrange={() => runModelOp('arrange')}
+				/>
+			)}
+			{cutOpen && file && modelId && bedSize && (
+				<CutDialog
+					modelId={modelId}
+					file={file}
+					bedSize={bedSize}
+					objects={objects.filter((o) => !multiPlate || o.plate === plateIndex).map((o) => o.index)}
+					initial={cutAgain}
+					onClose={() => setCutOpen(false)}
+					onCut={handleCut}
 				/>
 			)}
 			{materialDialog && (

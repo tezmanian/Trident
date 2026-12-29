@@ -3,6 +3,8 @@ import type {
 	ApiKeyInfo,
 	ApiKeyScope,
 	AuthStatus,
+	CutCheck,
+	CutRequest,
 	ExportItem,
 	FilamentForm,
 	ImportedProfile,
@@ -106,6 +108,15 @@ export function getModelParts(modelId: string): Promise<ObjectParts[]> {
 // Make an object of each part; the result is a new .3mf model (the original is left alone).
 export function splitModel(modelId: string, objects: number[], setDown: boolean): Promise<SplitResponse> {
 	return postJson(`/models/${encodeURIComponent(modelId)}/split`, { objects, set_down: setDown });
+}
+
+export function checkCut(modelId: string): Promise<CutCheck[]> {
+	return request(`/models/${encodeURIComponent(modelId)}/cut-check`);
+}
+
+// Cut one object in two; the result is a new .3mf model (the original is left alone).
+export function cutModel(modelId: string, cut: CutRequest): Promise<SplitResponse> {
+	return postJson(`/models/${encodeURIComponent(modelId)}/cut`, cut);
 }
 
 export function importProfiles(files: File[], overwrite: boolean): Promise<ImportResult> {

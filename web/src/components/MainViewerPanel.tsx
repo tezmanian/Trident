@@ -1,4 +1,5 @@
 import type { AppCtx } from '../hooks/useAppController';
+import CutSection from './CutSection';
 import GcodePane from './GcodePane';
 import ModelPreview from './ModelPreview';
 import NozzleAssignment from './NozzleAssignment';
@@ -22,6 +23,7 @@ export default function MainViewerPanel({ c }: { c: AppCtx }) {
 					<ModelPreview c={c} />
 					<PositionSection c={c} />
 					<SplitSection c={c} />
+					<CutSection c={c} />
 					<ObjectsSection c={c} />
 					<NozzleAssignment c={c} />
 				</>
