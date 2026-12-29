@@ -35,6 +35,8 @@ Mixed colours are a section of `MainSettingsPanel` (`components/MixedColours.tsx
 
 Splitting a model into its separate parts is the `SplitSection` button in `MainViewerPanel` (not in resin mode) with `SplitDialog`, which asks the server for the parts; `hooks/useSplit.ts` splits and puts the new model in the old one's place. `npm run smoke:split` (`split-test.mjs`) checks it in a browser against a running container with the real slicer.
 
+Cutting works the same way: `CutSection` has the button (and "Back to the cut"), `CutDialog` the window, opened from `MainDialogs`. `cutScene.ts` draws the object in two colours with the plane that can be dragged, `cutPlane.ts` holds the plane and the halves' sizes without React, and `hooks/useCut.ts` cuts and remembers what was loaded before. `npm run smoke:cut` (`cut-test.mjs`) checks it in a browser against a running container with the real slicer.
+
 `npm run smoke:viewer` (`viewer-test.mjs`) checks that the model preview draws a whole solid, also for a file whose triangles are wound inward; the preview materials are double-sided for that reason, so keep them so.
 
 ## Known limitation: G-code preview's "Solid" mode is GPU-heavy

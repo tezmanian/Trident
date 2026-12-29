@@ -4,6 +4,7 @@ import { useBeltRow } from './useBeltRow';
 import { useBrim } from './useBrim';
 import { useCatalogLoad } from './useCatalogLoad';
 import { useColorTree } from './useColorTree';
+import { useCut } from './useCut';
 import { useJobActions } from './useJobActions';
 import { useLineUp } from './useLineUp';
 import { useMaterialCrud } from './useMaterialCrud';
@@ -58,6 +59,7 @@ export function useAppController(props: MainAppProps) {
 	useOpenModelFromUrl(modelUpload.handleOpenModel);
 	const modelOps = useModelOps({ ...props, ...state, ...modelUpload });
 	const splitting = useSplit({ ...props, ...state, ...modelUpload });
+	const cutting = useCut({ ...props, ...state, ...splitting });
 	const objectsView = useObjectsView({ ...props, ...state });
 	const beltRow = useBeltRow({ ...props, ...state, ...objectsView });
 	const scaleFit = useScaleFit({ ...props, ...state, ...objectsView, ...beltRow });
@@ -94,6 +96,7 @@ export function useAppController(props: MainAppProps) {
 		...modelUpload,
 		...modelOps,
 		...splitting,
+		...cutting,
 		...objectsView,
 		...beltRow,
 		...scaleFit,

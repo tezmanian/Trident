@@ -175,6 +175,25 @@ export interface ObjectParts {
 	reason: string | null;
 }
 
+// One straight cut through an object, as it stands on the plate.
+export interface CutRequest {
+	object: number;
+	axis: 'x' | 'y' | 'z';
+	// From the object's left, front or bottom.
+	at_mm: number;
+	tilt_deg: number;
+	keep: 'both' | 'first' | 'second';
+	lay_flat: boolean;
+}
+
+// Whether an object can be cut, and why not.
+export interface CutCheck {
+	index: number;
+	name: string;
+	reason: string | null;
+}
+
+// The new model that splitting or cutting made.
 export interface SplitResponse extends ModelUploadResponse {
 	// Pairs of objects whose boxes take up the same space.
 	overlapping: [string, string][];

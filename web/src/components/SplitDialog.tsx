@@ -22,7 +22,7 @@ export default function SplitDialog({ modelId, onClose, onSplit }: SplitDialogPr
 	const { objects, error } = useParts(ofModel);
 	const [overlaps, setOverlaps] = useState<[string, string][]>([]);
 
-	if (overlaps.length > 0) return <Overlaps pairs={overlaps} onClose={onClose} />;
+	if (overlaps.length > 0) return <Overlaps title="Split done" pairs={overlaps} onClose={onClose} />;
 	if (objects?.some((o) => o.parts.length > 1)) {
 		return (
 			<Choice
@@ -186,11 +186,12 @@ function KeptWhole({ objects }: { objects: ObjectParts[] }) {
 		));
 }
 
-function Overlaps({ pairs, onClose }: { pairs: [string, string][]; onClose: () => void }) {
+/** After splitting or cutting: which objects may be in each other's way. */
+export function Overlaps({ title, pairs, onClose }: { title: string; pairs: [string, string][]; onClose: () => void }) {
 	const named = pairs.slice(0, MAX_PAIRS).map(([a, b]) => `${a} and ${b}`);
 	const more = pairs.length - named.length;
 	return (
-		<Frame title="Split done" onEscape={onClose}>
+		<Frame title={title} onEscape={onClose}>
 			<p>Some of the objects may overlap. Check them in the preview, and move them apart with Rotate and move if they do:</p>
 			<ul>
 				{named.map((pair) => (
