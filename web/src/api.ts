@@ -527,8 +527,16 @@ export function deleteSettingsProfile(printerId: string, profileId: string): Pro
 	return request(`/printers/${printerId}/settings-profiles/${profileId}`, { method: 'DELETE' });
 }
 
-export function sendToPrinter(printerId: string, jobId: string, startPrint: boolean, useAms = false): Promise<{ ok: boolean }> {
-	return postJson(`/printers/${printerId}/send/${jobId}`, { start_print: startPrint, use_ams: useAms });
+// What happens with a sent file: whether the printer starts it, and for that print whether a Bambu printer takes its AMS and an Elegoo one
+// levels the bed first.
+export interface SendOptions {
+	start_print: boolean;
+	use_ams: boolean;
+	level_bed: boolean;
+}
+
+export function sendToPrinter(printerId: string, jobId: string, options: SendOptions): Promise<{ ok: boolean }> {
+	return postJson(`/printers/${printerId}/send/${jobId}`, options);
 }
 
 export function createUser(username: string, password: string): Promise<AuthStatus> {

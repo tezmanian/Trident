@@ -5,7 +5,7 @@ import type { PrinterRecord } from '../types';
 import PrinterCard from './PrinterCard';
 
 /**
- * "Your printers": a card for each saved printer that has a Klipper (Moonraker) address, with what it is doing now, kept up to date while
+ * "Your printers": a card for each saved printer that has a live connection (Klipper, Bambu or Elegoo), with what it is doing now, kept up to date while
  * the page is open (and not asked for once it is closed). Pause, resume and cancel are all it can do to a printer.
  */
 function PrintersPanel({ onClose }: { onClose: () => void }) {
@@ -39,8 +39,8 @@ function PrintersPanel({ onClose }: { onClose: () => void }) {
 				{!printers && !error && <p className="auth-hint">Loading…</p>}
 				{printers?.length === 0 && (
 					<p className="auth-hint">
-						No saved printer has a Klipper (Moonraker) address or a Bambu (LAN mode) connection yet. Save a printer with its connection
-						(under Printer settings, Manage saved printers) and it appears here.
+						No saved printer has a Klipper (Moonraker), Bambu (LAN mode) or Elegoo Centauri Carbon connection yet. Save a printer with its
+						connection (under Printer settings, Manage saved printers) and it appears here.
 					</p>
 				)}
 				<div className="printers-grid">
@@ -49,8 +49,8 @@ function PrintersPanel({ onClose }: { onClose: () => void }) {
 					))}
 				</div>
 				<p className="auth-hint">
-					Only printers saved with a Klipper (Moonraker) or Bambu (LAN mode) connection are shown. Cancelling asks first. Pause, resume and
-					cancel are all this page can do to a printer.
+					Only printers saved with a Klipper (Moonraker), Bambu (LAN mode) or Elegoo Centauri Carbon connection are shown. Cancelling asks
+					first. Pause, resume and cancel are all this page can do to a printer.
 				</p>
 			</div>
 		</div>

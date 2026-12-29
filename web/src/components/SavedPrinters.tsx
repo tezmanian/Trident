@@ -75,6 +75,40 @@ function BambuFields({
 	);
 }
 
+/** An Elegoo Centauri Carbon on the local network: its IP address is all it needs. */
+function ElegooFields({ host, onHost }: { host: string; onHost: (v: string) => void }) {
+	return (
+		<>
+			<label>
+				IP address (the printer's network settings show it)
+				<input value={host} onChange={(e) => onHost(e.target.value)} />
+			</label>
+			<p className="auth-hint">
+				For the first Centauri Carbon (the Carbon 2 is not supported). Trident talks to it directly on your network, without a cloud
+				account. Give it a fixed address in your router.
+			</p>
+		</>
+	);
+}
+
+/** The kinds of connection a printer can be saved with. */
+function HostTypeOptions() {
+	return (
+		<>
+			<option value="">None</option>
+			<option value="moonraker">Klipper (Moonraker)</option>
+			<option value="octoprint">OctoPrint</option>
+			<option value="bambu">Bambu Lab (LAN mode)</option>
+			<option value="elegoolink">Elegoo Centauri Carbon (local network)</option>
+		</>
+	);
+}
+
+/** Whether a connection is a web address with an optional API key or login (the others have fields of their own). */
+function isHttpHost(hostType: '' | PrintHostType): boolean {
+	return hostType === 'moonraker' || hostType === 'octoprint';
+}
+
 // Shared by the create-printer form (testing connection details before the
 // printer even exists, via the ad-hoc endpoint) and the per-printer
 // Settings form (testing what's actually saved) -- same button/result/error
@@ -176,10 +210,7 @@ function PrinterSettingsForm({
 					<label>
 						Connection
 						<select value={hostType} onChange={(e) => setHostType(e.target.value as '' | PrintHostType)}>
-							<option value="">None</option>
-							<option value="moonraker">Klipper (Moonraker)</option>
-							<option value="octoprint">OctoPrint</option>
-							<option value="bambu">Bambu Lab (LAN mode)</option>
+							<HostTypeOptions />
 						</select>
 					</label>
 					{hostType === 'bambu' && (
@@ -195,7 +226,8 @@ function PrinterSettingsForm({
 							onMonitorOnly={setMonitorOnly}
 						/>
 					)}
-					{hostType && hostType !== 'bambu' && (
+					{hostType === 'elegoolink' && <ElegooFields host={printHost} onHost={setPrintHost} />}
+					{isHttpHost(hostType) && (
 						<>
 							<label>
 								Host (e.g. http://printer.local:7125)
@@ -333,10 +365,7 @@ export default function SavedPrinters({
 							<label>
 								Connection (optional, for sending G-code directly to the printer)
 								<select value={hostType} onChange={(e) => setHostType(e.target.value as '' | PrintHostType)}>
-									<option value="">None</option>
-									<option value="moonraker">Klipper (Moonraker)</option>
-									<option value="octoprint">OctoPrint</option>
-									<option value="bambu">Bambu Lab (LAN mode)</option>
+									<HostTypeOptions />
 								</select>
 							</label>
 							{hostType === 'bambu' && (
@@ -352,7 +381,8 @@ export default function SavedPrinters({
 									onMonitorOnly={setMonitorOnly}
 								/>
 							)}
-							{hostType && hostType !== 'bambu' && (
+							{hostType === 'elegoolink' && <ElegooFields host={printHost} onHost={setPrintHost} />}
+							{isHttpHost(hostType) && (
 								<>
 									<label>
 										Host (e.g. http://printer.local:7125)

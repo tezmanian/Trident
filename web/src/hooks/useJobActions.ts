@@ -1,14 +1,14 @@
 import { useCallback } from 'react';
-import { deleteJob, listJobs, sendToPrinter } from '../api';
+import { deleteJob, listJobs, type SendOptions, sendToPrinter } from '../api';
 import type { AppState, MainAppProps } from './useAppState';
 
 export function useJobActions(c: AppState & Pick<MainAppProps, never>) {
 	const { selectedPrinterId, setHistory, setCurrentJob, setViewedJobId, setViewMode } = c;
 
 	const handleSendToPrinter = useCallback(
-		(jobId: string, startPrint: boolean, useAms: boolean) => {
+		(jobId: string, options: SendOptions) => {
 			if (!selectedPrinterId) return Promise.reject(new Error('No printer selected'));
-			return sendToPrinter(selectedPrinterId, jobId, startPrint, useAms);
+			return sendToPrinter(selectedPrinterId, jobId, options);
 		},
 		[selectedPrinterId],
 	);
