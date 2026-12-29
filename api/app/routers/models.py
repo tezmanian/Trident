@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,13 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import cli_runner, meshcheck, split_objects, threemf, threemf_objects
+from .. import cli_runner, cut_object, meshcheck, split_objects, threemf, threemf_objects
 from ..auth import require_resin_tools_user, require_upload_user, require_user
 from ..config import settings
 from ..schemas import (
     ColorNode,
+    CutCheck,
+    CutRequest,
     MeshReport,
     ModelOpRequest,
     ModelUploadResponse,
@@ -233,7 +236,7 @@ def transform_objects(
     return finalize_new_model(new_id, ".3mf", dest, f"{stem}.3mf", current.id)
 
 
-# What goes wrong looking for the parts of a model, or splitting it: the message is fit to show, and the answer is a 422.
+# What goes wrong looking at the objects of a model, or splitting or cutting them: the message is fit to show, and the answer is a 422.
 _SPLIT_ERRORS = (cli_runner.ConvertError, ValueError, KeyError, ParseError, OSError, zipfile.BadZipFile)
 
 
@@ -268,22 +271,55 @@ def get_model_parts(model_id: str, current: User = Depends(require_user)) -> lis
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("/{model_id}/split", response_model=SplitResponse)
-def split_model(model_id: str, body: SplitRequest, current: User = Depends(require_user)) -> SplitResponse:
-    """Make an object of each part of a model, as a new .3mf model (the original is left alone)."""
+def _remade(
+    model_id: str, current: User, make: Callable[[Path, Path, str | None], list[tuple[str, str]]]
+) -> SplitResponse:
+    """A new .3mf model that `make(source, new file, name of its object)` writes from one of the user's own models."""
     path, name = _own_model(model_id, current)
     new_id = uuid.uuid4().hex
     dest = settings.models_dir / f"{new_id}.3mf"
-    only = set(body.objects) if body.objects is not None else None
     try:
-        with tempfile.TemporaryDirectory(prefix="trident-split-") as work:
+        with tempfile.TemporaryDirectory(prefix="trident-objects-") as work:
             source, called = _as_3mf(path, name, Path(work))
-            overlapping = split_objects.split_3mf(source, dest, only=only, set_down=body.set_down, called=called)
+            overlapping = make(source, dest, called)
     except _SPLIT_ERRORS as exc:
         dest.unlink(missing_ok=True)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     made = finalize_new_model(new_id, ".3mf", dest, f"{name}.3mf", current.id)
     return SplitResponse(**made.model_dump(), overlapping=overlapping)
+
+
+@router.post("/{model_id}/split", response_model=SplitResponse)
+def split_model(model_id: str, body: SplitRequest, current: User = Depends(require_user)) -> SplitResponse:
+    """Make an object of each part of a model, as a new .3mf model (the original is left alone)."""
+    only = set(body.objects) if body.objects is not None else None
+    return _remade(
+        model_id,
+        current,
+        lambda source, dest, called: split_objects.split_3mf(
+            source, dest, only=only, set_down=body.set_down, called=called
+        ),
+    )
+
+
+@router.get("/{model_id}/cut-check", response_model=list[CutCheck])
+def check_cut(model_id: str, current: User = Depends(require_user)) -> list[CutCheck]:
+    """Which objects of a model can be cut, and why the others cannot."""
+    path, name = _own_model(model_id, current)
+    try:
+        if path.suffix.lower() == ".stl":
+            return cut_object.check_stl(path, name)
+        with tempfile.TemporaryDirectory(prefix="trident-objects-") as work:
+            source, called = _as_3mf(path, name, Path(work))
+            return cut_object.check_3mf(source, called)
+    except _SPLIT_ERRORS as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/{model_id}/cut", response_model=SplitResponse)
+def cut_model(model_id: str, body: CutRequest, current: User = Depends(require_user)) -> SplitResponse:
+    """Cut an object of a model in two with a plane, as a new .3mf model (the original is left alone)."""
+    return _remade(model_id, current, lambda source, dest, called: cut_object.cut_3mf(source, dest, body, called))
 
 
 @router.post("/{model_id}/arrange", response_model=ModelUploadResponse)

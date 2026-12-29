@@ -70,6 +70,8 @@ class _Part:
     leaf: Component
     number: int | None = None  # which part of the mesh; None for all of it
     boxes: dict[int, Box] = field(default_factory=dict)  # on the plate, by the index of the build item
+    made: Mesh | None = None  # its mesh, when it is not simply some of the old triangles (cut_object.py)
+    shift: tuple[float, float, float] = (0.0, 0.0, 0.0)  # how far it is moved on the plate
 
 
 @dataclass
@@ -241,31 +243,35 @@ def _rows(line: str, rows: np.ndarray) -> Iterator[bytes]:
         yield "".join(line % tuple(row) for row in rows[i : i + _ROWS].tolist()).encode()
 
 
-def _triangle_rows(mesh: Mesh, chosen: np.ndarray, corners: np.ndarray) -> Iterator[bytes]:
+def _triangle_rows(mesh: Mesh) -> Iterator[bytes]:
     """The triangles, each with what it said besides its corners."""
     said = ["", *("".join(f" {k}={quoteattr(v)}" for k, v in extra) for extra in mesh.extras)]
     if len(said) == 1:
-        yield from _rows('<triangle v1="%d" v2="%d" v3="%d"/>', corners)
+        yield from _rows('<triangle v1="%d" v2="%d" v3="%d"/>', mesh.triangles)
         return
-    extra = mesh.extra[chosen]
-    for i in range(0, len(corners), _ROWS):
-        rows = zip(corners[i : i + _ROWS].tolist(), extra[i : i + _ROWS].tolist(), strict=True)
+    for i in range(0, len(mesh.triangles), _ROWS):
+        rows = zip(mesh.triangles[i : i + _ROWS].tolist(), mesh.extra[i : i + _ROWS].tolist(), strict=True)
         yield "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"{said[e]}/>' for (a, b, c), e in rows).encode()
+
+
+def _piece(mesh: Mesh, chosen: np.ndarray) -> Mesh:
+    """Some of the triangles of a mesh, as a mesh."""
+    used, corners = np.unique(mesh.triangles[chosen], return_inverse=True)
+    return Mesh(mesh.vertices[used], corners.reshape(-1, 3), mesh.extra[chosen], mesh.extras)
 
 
 def _mesh_objects(splitter: _Splitter, source: _Source, news: list[_New]) -> Iterator[bytes]:
     """The parts of a mesh, each as an object with a mesh of its own. The mesh is read when it is needed."""
     leaf = news[0].part.leaf
-    mesh = splitter._mesh(leaf)
+    whole = news[0].part.made or splitter._mesh(leaf)
     old = splitter.files.scan(leaf.path).objects[leaf.object_id].attributes
     kept = "".join(f" {k}={quoteattr(old[k])}" for k in ("pid", "pindex") if k in old)
     for new in news:
-        chosen = np.flatnonzero(source.labels == new.part.number)
-        used, corners = np.unique(mesh.triangles[chosen], return_inverse=True)
+        mesh = new.part.made or _piece(whole, np.flatnonzero(source.labels == new.part.number))
         yield f'<object xmlns="{CORE}" id="{new.mesh_id}" type="model"{kept}><mesh><vertices>'.encode()
-        yield from _rows('<vertex x="%.9g" y="%.9g" z="%.9g"/>', mesh.vertices[used])
+        yield from _rows('<vertex x="%.9g" y="%.9g" z="%.9g"/>', mesh.vertices)
         yield b"</vertices><triangles>"
-        yield from _triangle_rows(mesh, chosen, corners.reshape(-1, 3))
+        yield from _triangle_rows(mesh)
         yield b"</triangles></mesh></object>"
 
 
@@ -358,7 +364,8 @@ class _Rewrite:
         for new in self._news[source.object_id]:
             low, high = new.part.boxes[item.index]
             lower_by = low[2] if set_down and low[2] > _ON_PLATE_MM else 0.0
-            self._tags.append(_new_item_tag(tag, item.transform, new.object_id, lower_by))
+            transform = _compose([1, 0, 0, 0, 1, 0, 0, 0, 1, *new.part.shift], item.transform)
+            self._tags.append(_new_item_tag(tag, transform, new.object_id, lower_by))
             box = ((low[0], low[1], low[2] - lower_by), (high[0], high[1], high[2] - lower_by))
             out.append(self._place(_Placed(new.object_id, new.part.name, plate, box, is_new=True)))
         return out
@@ -377,7 +384,7 @@ class _Rewrite:
         for source in {s.object_id: s for s in self._sources.values()}.values():
             news = self._news[source.object_id]
             path = news[0].part.leaf.path
-            if source.labels is not None:
+            if news[0].part.number is not None:
                 at = files.scan(path).resources_end
                 edits.setdefault(path, []).append(Edit(at, at, _mesh_objects(self._splitter, source, news)))
         wrappers = [_wrapper(new) for news in self._news.values() for new in news]
@@ -528,6 +535,14 @@ def _objects_moved(raw: bytes, places: dict[str, str]) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+def _write(splitter: _Splitter, dst: Path, sources: dict[int, _Source], *, set_down: bool) -> list[tuple[str, str]]:
+    """The file with these objects replaced by their parts. Returns the pairs that may run into each other."""
+    rewrite = _Rewrite(splitter, sources, set_down=set_down)
+    changes = {**rewrite.model_edits(), **rewrite.by_place(), _MODEL_SETTINGS: rewrite.settings()}
+    _write_replaced(splitter.zf, dst, changes, add_missing=_MODEL_SETTINGS)
+    return rewrite.overlapping()
+
+
 def split_3mf(
     src: Path, dst: Path, *, only: set[int] | None = None, set_down: bool = True, called: str | None = None
 ) -> list[tuple[str, str]]:
@@ -544,7 +559,4 @@ def split_3mf(
         total = sum(len(s.parts) for s in sources.values()) + len(splitter.items) - len(sources)
         if total > MAX_PARTS:
             raise TooManyParts(total)
-        rewrite = _Rewrite(splitter, sources, set_down=set_down)
-        changes = {**rewrite.model_edits(), **rewrite.by_place(), _MODEL_SETTINGS: rewrite.settings()}
-        _write_replaced(zf, dst, changes, add_missing=_MODEL_SETTINGS)
-        return rewrite.overlapping()
+        return _write(splitter, dst, sources, set_down=set_down)

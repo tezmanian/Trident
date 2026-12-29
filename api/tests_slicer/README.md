@@ -29,4 +29,5 @@ count, printer and assignment that reproduce it and add that row.
 use only those nozzles, in the ratio asked for (see `docs/MIXED_COLOUR.md`).
 
 `test_split.py` checks that the slicer takes what splitting a model into objects writes: every object where it was, with its paint,
-a cavity still hollow, and one object left out.
+a cavity still hollow, and one object left out. `test_cut.py` does the same for the two halves of a cut, which must also need no
+repair.
