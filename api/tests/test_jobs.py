@@ -1,4 +1,6 @@
 import io
+import json
+import zipfile
 
 import pytest
 
@@ -753,3 +755,24 @@ def test_an_ordinary_failure_is_not_retried(client, tmp_path, monkeypatch):
     monkeypatch.setattr(cli_runner, "run_slice", fake_run_slice)
     resp = client.post("/jobs", json=_job(model_id, filament_profiles=["A", "B", "C", "D"]))
     assert resp.status_code == 200 and len(calls) == 1
+
+
+@pytest.mark.parametrize("blocked", [["246x0", "256x0", "256x20", "246x20"], None])
+def test_a_placed_model_declares_the_blocked_part_of_the_bed(client, tmp_path, monkeypatch, blocked):
+    """The slicer centres a file again when the part of the bed it blocks is not the printer's, losing the position."""
+    machine = {"printable_area": ["0x0", "256x0", "256x256", "0x256"], "printable_height": "256"}
+    if blocked:
+        machine["bed_exclude_area"] = blocked
+    monkeypatch.setattr(
+        cli_runner, "_resolve_profile_detail", lambda kind, name, user_id=None: type("Detail", (), {"data": machine})()
+    )
+    captured = _capture_slice(monkeypatch)
+
+    def declared(**options):
+        resp = client.post("/jobs", json=_job(_upload_project(client, tmp_path), **options))
+        assert resp.status_code == 200
+        with zipfile.ZipFile(captured["model_path"]) as zf:
+            return json.loads(zf.read("Metadata/project_settings.config")).get("bed_exclude_area")
+
+    assert declared(placement={"x": 60, "y": 70}) == blocked
+    assert declared(excluded_objects=[0]) is None  # no position was chosen: sliced as before

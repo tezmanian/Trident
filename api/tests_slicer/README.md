@@ -27,3 +27,5 @@ count, printer and assignment that reproduce it and add that row.
 
 `test_mixed_filament.py` checks mixed (virtual) colour slots the same way: a model printed on a mix of two or three nozzles must
 use only those nozzles, in the ratio asked for (see `docs/MIXED_COLOUR.md`).
+
+`test_placement.py` checks that a model is printed at the position chosen for it, on a bed with a blocked corner and on one without.
