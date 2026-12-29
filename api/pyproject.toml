@@ -21,6 +21,8 @@ dependencies = [
     "defusedxml>=0.7",
     # bambu_link.py: the live link to a Bambu printer in LAN / Developer mode speaks MQTT over TLS.
     "paho-mqtt>=2.1",
+    # elegoo_link.py: the live link to an Elegoo Centauri Carbon is a WebSocket (17.1 brought connect()'s `legacy` argument).
+    "websockets>=17.1",
     # bambu_camera.py: one frame of an X1 / H2 printer's RTSPS stream (the library brings its own FFmpeg).
     "av>=14",
     # cupping.py: finds the closed cavities in a resin job's layer images.

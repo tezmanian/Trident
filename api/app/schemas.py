@@ -536,9 +536,10 @@ class PrinterCreateRequest(BaseModel):
     bed_width: float | None = None
     bed_depth: float | None = None
     bed_height: float | None = None
-    # host_type is limited to "octoprint"/"moonraker" by the frontend (the
-    # only two send-to-printer actually knows how to talk to), but nothing
-    # here stops a wider OrcaSlicer host_type value from being stored.
+    # host_type is limited by the frontend to the ones Trident can talk to
+    # ("octoprint", "moonraker", "bambu", and "elegoolink" for a Centauri
+    # Carbon, which needs only print_host), but nothing here stops a wider
+    # OrcaSlicer host_type value from being stored.
     host_type: str | None = None
     print_host: str | None = None
     printhost_apikey: str | None = None
@@ -634,6 +635,8 @@ class SendToPrinterRequest(BaseModel):
     start_print: bool = False
     # A Bambu printer: print from the AMS (its first slot) instead of the external spool.
     use_ams: bool = False
+    # An Elegoo Centauri Carbon: level the bed before the print it starts.
+    level_bed: bool = True
 
 
 class SourceInfo(BaseModel):

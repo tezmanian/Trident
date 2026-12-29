@@ -1,11 +1,24 @@
 import { useEffect, useState } from 'react';
-import { getBambuCloud } from '../api';
+import { getBambuCloud, type SendOptions } from '../api';
 import type { PrinterRecord } from '../types';
 
 interface SendToPrinterControlProps {
 	printer: PrinterRecord;
 	jobId: string;
-	onSend: (jobId: string, startPrint: boolean, useAms: boolean) => Promise<unknown>;
+	onSend: (jobId: string, options: SendOptions) => Promise<unknown>;
+}
+
+/** What to check before a Centauri Carbon starts by itself, and whether it levels its bed first. */
+function ElegooStart({ levelBed, onLevelBed }: { levelBed: boolean; onLevelBed: (v: boolean) => void }) {
+	return (
+		<>
+			<label className="checkbox-label">
+				<input type="checkbox" checked={levelBed} onChange={(e) => onLevelBed(e.target.checked)} />
+				Level the bed first
+			</label>
+			<div className="job-hint">Check that the plate is empty and filament is loaded.</div>
+		</>
+	);
 }
 
 // Rendered alongside GcodeViewer (App.tsx), not buried down in JobPanel's
@@ -16,6 +29,8 @@ export default function SendToPrinterControl({ printer, jobId, onSend }: SendToP
 	const [startPrint, setStartPrint] = useState(false);
 	// A Bambu printer can print from its AMS (the first slot) instead of the spool on its back.
 	const [useAms, setUseAms] = useState(false);
+	// An Elegoo printer can level its bed before the print it is told to start.
+	const [levelBed, setLevelBed] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [result, setResult] = useState<'idle' | 'sent' | 'error'>('idle');
 	const [error, setError] = useState<string | null>(null);
@@ -41,7 +56,7 @@ export default function SendToPrinterControl({ printer, jobId, onSend }: SendToP
 		setBusy(true);
 		setResult('idle');
 		setError(null);
-		onSend(jobId, starting, useAms)
+		onSend(jobId, { start_print: starting, use_ams: useAms, level_bed: levelBed })
 			.then(() => setResult('sent'))
 			.catch((err: Error) => {
 				setResult('error');
@@ -64,6 +79,7 @@ export default function SendToPrinterControl({ printer, jobId, onSend }: SendToP
 					Print from the AMS (its first slot)
 				</label>
 			)}
+			{printer.host_type === 'elegoolink' && startPrint && <ElegooStart levelBed={levelBed} onLevelBed={setLevelBed} />}
 			<button type="button" className="preview-button" disabled={busy} onClick={send}>
 				{busy ? (starting ? 'Sending and starting…' : 'Sending…') : `Send to ${printer.name}`}
 			</button>

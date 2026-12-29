@@ -3,8 +3,9 @@ from __future__ import annotations
 import io
 
 import pytest
+from elegoo_printer import SimulatedPrinter
 
-from app import bambu_camera, bambu_link, printhost
+from app import bambu_camera, bambu_link, elegoo_link, printhost
 
 
 def _printer_body(**overrides):
@@ -992,3 +993,87 @@ def test_a_failed_start_by_the_plugin_is_reported_and_not_a_success(client, monk
     monkeypatch.setattr(bambu_cloud, "start_print", fake_start)
     response = client.post(f"/printers/{printer['id']}/send/{job_id}", json={"start_print": True})
     assert response.status_code == 502 and "Not signed in" in response.json()["detail"]
+
+
+# ---- Elegoo Centauri Carbon (SDCP on the local network), against a simulated printer ----
+
+
+@pytest.fixture()
+def centauri(monkeypatch):
+    links = elegoo_link.ElegooLinks(reply_wait=0.5)
+    monkeypatch.setattr(elegoo_link, "links", links)
+    with SimulatedPrinter() as printer:
+        monkeypatch.setattr(elegoo_link, "UPLOAD_PORT", printer.upload_port)
+        yield printer
+        links.close_all()
+
+
+def _elegoo_printer(client, address: str | None, name: str = "Centauri"):
+    body = _printer_body(name=name, host_type="elegoolink", print_host=address)
+    return client.post("/printers", json=body).json()
+
+
+def test_a_centauri_shows_its_state_and_can_be_paused(client, centauri):
+    printer = _elegoo_printer(client, centauri.address)
+    centauri.state = 13
+    centauri.info.update(Filename="bracket.gcode", Progress=42)
+    status = client.get(f"/printers/{printer['id']}/status").json()
+    assert (status["state"], status["file"], status["progress"]) == ("printing", "bracket.gcode", 0.42)
+    assert client.post(f"/printers/{printer['id']}/print/pause").json() == {"ok": True}
+    assert client.get(f"/printers/{printer['id']}/status").json()["state"] == "paused"
+
+
+def test_a_centauri_saved_twice_still_has_one_connection(client, centauri):
+    for name in ("one", "two"):
+        printer = _elegoo_printer(client, centauri.address, name)
+        assert client.get(f"/printers/{printer['id']}/status").status_code == 200
+    assert centauri.connected == 1
+
+
+def test_a_centauris_connection_can_be_tested_before_and_after_it_is_saved(client, centauri):
+    body = {"host_type": "elegoolink", "print_host": centauri.address}
+    assert "Connected" in client.post("/printers/test-connection", json=body).json()["message"]
+    printer = _elegoo_printer(client, centauri.address)
+    assert "Connected" in client.post(f"/printers/{printer['id']}/test-connection").json()["message"]
+
+
+def test_a_centauri_that_is_off_is_a_502_everywhere(client, centauri, monkeypatch):
+    job_id = _bambu_job(client, monkeypatch, with_3mf=False)
+    printer = _elegoo_printer(client, "127.0.0.1:1")
+    base = f"/printers/{printer['id']}"
+    answers = [
+        client.get(f"{base}/status"),
+        client.post(f"{base}/print/cancel"),
+        client.post(f"{base}/test-connection"),
+        client.post(f"{base}/send/{job_id}", json={}),
+    ]
+    assert [a.status_code for a in answers] == [502] * 4
+    assert all("Couldn't reach the printer" in a.json()["detail"] for a in answers)
+
+
+def test_a_centauri_without_an_address_has_no_live_page(client):
+    printer = _elegoo_printer(client, None)
+    assert client.get(f"/printers/{printer['id']}/status").status_code == 400
+
+
+def test_a_centauri_lists_no_camera(client, centauri):
+    printer = _elegoo_printer(client, centauri.address)
+    assert client.get(f"/printers/{printer['id']}/webcams").json() == []
+    assert client.get(f"/printers/{printer['id']}/webcams/0/snapshot").status_code == 404
+
+
+def test_a_sliced_print_is_stored_on_a_centauri_under_the_models_name_and_not_started(client, centauri, monkeypatch):
+    printer = _elegoo_printer(client, centauri.address)
+    job_id = _bambu_job(client, monkeypatch, with_3mf=False)
+    assert client.post(f"/printers/{printer['id']}/send/{job_id}", json={}).json() == {"ok": True}
+    assert centauri.files == {"benchy.gcode": b"; fake\n"}
+    assert centauri.told(128) == []
+
+
+def test_a_sliced_print_is_started_on_a_centauri_when_asked(client, centauri, monkeypatch):
+    printer = _elegoo_printer(client, centauri.address)
+    job_id = _bambu_job(client, monkeypatch, with_3mf=False)
+    options = {"start_print": True, "level_bed": False}
+    assert client.post(f"/printers/{printer['id']}/send/{job_id}", json=options).status_code == 200
+    [started] = [data for command, data in centauri.commands if command == 128]
+    assert started["Filename"] == "benchy.gcode" and started["Calibration_switch"] == 0

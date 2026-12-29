@@ -29,9 +29,11 @@ export function stateTone(state: string): StateTone {
 	return 'off';
 }
 
-/** The saved printers a live page can show: the ones with a Klipper (Moonraker) address, and the Bambu ones (LAN mode). */
+const LIVE_HOST_TYPES: (string | null)[] = ['moonraker', 'bambu', 'elegoolink'];
+
+/** The saved printers a live page can show: Klipper (Moonraker), Bambu (LAN mode) and Elegoo Centauri Carbon ones with an address. */
 export function livePrinters(printers: PrinterRecord[]): PrinterRecord[] {
-	return printers.filter((p) => (p.host_type === 'moonraker' || p.host_type === 'bambu') && !!p.print_host);
+	return printers.filter((p) => LIVE_HOST_TYPES.includes(p.host_type) && !!p.print_host);
 }
 
 /** "42%" for a progress between 0 and 1, or null when there is none. */

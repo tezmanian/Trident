@@ -266,11 +266,12 @@ export interface AuthStatus {
 // knows how to talk to (see api/app/printhost.py) -- the value stored can
 // technically be any OrcaSlicer host_type string, but the UI only offers
 // these two since anything else can't be sent to yet.
-export type PrintHostType = 'octoprint' | 'moonraker' | 'bambu';
+export type PrintHostType = 'octoprint' | 'moonraker' | 'bambu' | 'elegoolink';
 
 export interface PrinterConnection {
 	host_type: PrintHostType | null;
 	print_host: string | null;
+	// An Elegoo Centauri Carbon (elegoolink) needs only print_host, its IP address.
 	// A Bambu printer (LAN mode): print_host is its IP address, printhost_apikey its access code, and this its serial number.
 	device_id?: string | null;
 	// A Bambu printer left out of Developer Mode: shown, but never sent a command.
