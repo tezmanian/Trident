@@ -93,6 +93,13 @@ class ModelUploadResponse(BaseModel):
     support_point_count: int | None = None
 
 
+class SplitResponse(ModelUploadResponse):
+    """The new model a split made."""
+
+    # Pairs of objects whose boxes take up the same space, so they may run into each other when printed.
+    overlapping: list[tuple[str, str]] = Field(default_factory=list)
+
+
 class SampleModelSummary(BaseModel):
     id: str
     name: str
@@ -329,6 +336,38 @@ class ObjectInfo(BaseModel):
     # Centre of the object in plate coordinates (mm), where the file puts it.
     center_x_mm: float = 0.0
     center_y_mm: float = 0.0
+
+
+class PartInfo(BaseModel):
+    """A part of an object that does not touch the others, as splitting would make an object of it."""
+
+    name: str
+    width_mm: float
+    depth_mm: float
+    height_mm: float
+    # How far its lowest point is above the plate; 0 when it stands on it.
+    above_plate_mm: float = 0.0
+
+
+class ObjectParts(BaseModel):
+    """What one object of a model would be split into (GET /models/{id}/parts). One part: it stays as it is."""
+
+    index: int
+    name: str
+    parts: list[PartInfo]
+    # Why an object is kept whole although it has several parts.
+    reason: str | None = None
+    # Loose triangles that enclose nothing, which are left out of a split.
+    strays: int = 0
+
+
+class SplitRequest(BaseModel):
+    """Body of POST /models/{id}/split."""
+
+    # The objects to split, by their index; None for every one that can be.
+    objects: list[int] | None = None
+    # Put parts that float above the plate down on it, each where it is.
+    set_down: bool = True
 
 
 class ThreeMfInspection(BaseModel):

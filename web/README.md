@@ -35,6 +35,8 @@ Mixed colours are a section of `MainSettingsPanel` (`components/MixedColours.tsx
 
 `npm run smoke:elegoo` (`elegoo-test.mjs`) checks an Elegoo Centauri Carbon (saving, watching, controlling and sending to it) against a simulated printer.
 
+Splitting a model into its separate parts is the `SplitSection` button in `MainViewerPanel` (not in resin mode) with `SplitDialog`, which asks the server for the parts; `hooks/useSplit.ts` splits and puts the new model in the old one's place. `npm run smoke:split` (`split-test.mjs`) checks it in a browser against a running container with the real slicer.
+
 `npm run smoke:viewer` (`viewer-test.mjs`) checks that the model preview draws a whole solid, also for a file whose triangles are wound inward; the preview materials are double-sided for that reason, so keep them so.
 
 ## Known limitation: G-code preview's "Solid" mode is GPU-heavy

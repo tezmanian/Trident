@@ -85,6 +85,11 @@ cd web && npm run dev                      # Vite on :5173, talking to an API on
 - **Only the commands in `_COMMANDS` are ever sent**: the firmware is reported to crash, with the print, on ones it does not know. Do not add one that is not known to work. A command is never sent twice; a print is only started on a printer that says it is free, and the file being printed is never written over.
 - The protocol is taken from pycentauri's documentation of it (Apache-2.0; no code copied), and **none of this has met a real printer**. Tests use `tests/elegoo_printer.py`, a simulated printer on real local ports; `web/elegoo-test.mjs` has its own (it needs port 80 free). Never point a test at a real one.
 
+## 3MF files and splitting
+- `threemf_stream.py` reads the `.model` files of a 3MF as a stream (`ModelFiles`: where each object and item is in the file, boxes, meshes as numpy arrays) and copies them with byte ranges replaced (`Edit`). A model can have millions of triangles and the server little memory, so never read a `.model` file whole or parse it into a tree.
+- `mesh_parts.py` finds the parts of a mesh that do not touch (a cavity's wall stays with the part around it), and `split_objects.py` writes them as objects. What the slicer reads by an object's number or place (the plates, `assemble_item`, layer heights, brim ears) is rewritten with them: a leftover `assemble_item` makes it refuse the file.
+- `tests_slicer/test_split.py` has the real slicer load and slice the result.
+
 ## API and web conventions
 - Jobs are stored as free-form records (`jobstore`, SQLite); new job kinds go in the existing `result` and `setting_overrides`, not new columns.
 - The web app's state lives in `hooks/useAppState.ts`; each hook next to it does one job and `useAppController.ts` calls them in order.

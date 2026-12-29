@@ -4,6 +4,9 @@ import { assignmentsAfterCountChange, assignmentsAfterMixRemoved, mixSlotIndex }
 import type { MixedFilament } from '../types';
 import type { AppState, MainAppProps } from './useAppState';
 
+// The same array every time: what is drawn from it (the model preview) starts over when it gets another one.
+const NO_COLOURS: string[] = [];
+
 // The colour each mix gives, as the server's mixer works it out; the colours of the last answer stay until the next one comes.
 export function useMixColours(colours: string[], mixes: MixedFilament[]): string[] {
 	const [mixColours, setMixColours] = useState<string[]>([]);
@@ -25,7 +28,7 @@ export function useMixColours(colours: string[], mixes: MixedFilament[]): string
 			clearTimeout(timer);
 		};
 	}, [request]);
-	return mixes.length === 0 ? [] : mixColours;
+	return mixes.length === 0 ? NO_COLOURS : mixColours;
 }
 
 export function useMixedColours(c: AppState & Pick<MainAppProps, never>) {
