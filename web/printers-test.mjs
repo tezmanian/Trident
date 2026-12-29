@@ -8,6 +8,7 @@
 
 import http from 'node:http';
 import { chromium } from 'playwright';
+import { goTo, openApp } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const FAKE_HOST = process.env.KLIPPER_FAKE_HOST ?? '172.17.0.1';
@@ -72,10 +73,7 @@ const pageErrors = [];
 page.on('pageerror', (err) => pageErrors.push(String(err)));
 
 console.log(`[1/7] Saving printers (the fake Moonraker is at ${fakeUrl}) and opening the Printers page ...`);
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-const justMe = page.getByRole('button', { name: 'Just me (no login)' });
-if (await justMe.isVisible().catch(() => false)) await justMe.click();
-await page.waitForSelector('text=Trident Studio');
+await openApp(page, BASE_URL);
 const save = (name, host) =>
 	page.evaluate(
 		async ([n, h]) => {
@@ -94,9 +92,9 @@ const save = (name, host) =>
 check((await save('Voron', fakeUrl)) === 200, 'a printer with a Klipper address is saved');
 check((await save('Shed', 'http://127.0.0.1:1')) === 200, 'one that is off is saved');
 check((await save('Marlin', null)) === 200, 'and one with no address at all');
-await page.getByRole('button', { name: 'Printers', exact: true }).click();
-const panel = page.getByRole('dialog', { name: 'Your printers' });
-await panel.waitFor();
+await goTo(page, 'Printers');
+const panel = page.locator('.page');
+await panel.getByRole('heading', { name: 'Your printers' }).waitFor();
 const card = (name) => panel.locator('.printer-card', { hasText: name });
 await panel.locator('.printer-card').first().waitFor(); // the list of printers loads once the page is open
 check((await panel.locator('.printer-card').count()) === 2, 'one card for each saved printer with a Klipper address');
@@ -175,12 +173,12 @@ printer.message = 'Heater extruder not heating at expected rate';
 await voron.getByText('Error', { exact: true }).waitFor({ timeout: 10000 });
 check((await voron.getByText('Heater extruder not heating at expected rate').count()) === 1, 'an error shows the printer’s own message');
 
-console.log('[7/7] Closing it stops the asking ...');
-await panel.getByRole('button', { name: /Close/ }).click();
+console.log('[7/7] Leaving it stops the asking ...');
+await goTo(page, 'Prepare');
 await panel.waitFor({ state: 'detached' });
 const before = seen.gets;
 await page.waitForTimeout(7000);
-check(seen.gets === before, 'nothing is asked of the printers once the page is closed');
+check(seen.gets === before, 'nothing is asked of the printers once the page is left');
 
 check(pageErrors.length === 0, `no page errors (${pageErrors.join('; ')})`);
 await browser.close();

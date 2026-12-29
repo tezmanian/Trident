@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { chromium } from 'playwright';
+import { closeWindow, goTo, openApp, openWindow, slicePlate } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const FAKE_HOST = process.env.KLIPPER_FAKE_HOST ?? '172.17.0.1';
@@ -277,10 +278,8 @@ const pageErrors = [];
 page.on('pageerror', (err) => pageErrors.push(String(err)));
 
 console.log(`[1/9] Adding a Bambu printer (the fake one is at ${address}) ...`);
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-const justMe = page.getByRole('button', { name: 'Just me (no login)' });
-if (await justMe.isVisible().catch(() => false)) await justMe.click();
-await page.waitForSelector('text=Trident Studio');
+await openApp(page, BASE_URL);
+await openWindow(page, 'Printer');
 await page.getByLabel('Printer vendor').selectOption({ label: 'BBL' });
 const machine = page.getByLabel(/^Printer \(nozzle/);
 await machine.selectOption({ label: 'Bambu Lab X1 Carbon 0.4 nozzle' });
@@ -317,10 +316,11 @@ check((await edit.getByLabel('Serial number').inputValue()) === SERIAL, 'and the
 check((await edit.getByLabel(/^Access code/).inputValue()) === '', 'but never the access code');
 check((await edit.getByText(/leave blank to keep/).count()) >= 1, 'which can be left blank to keep it');
 await edit.getByRole('button', { name: 'Cancel' }).click();
+await closeWindow(page, 'Printer');
 
 console.log('[4/9] Watching it ...');
-await page.getByRole('button', { name: 'Printers', exact: true }).click();
-const panel = page.getByRole('dialog', { name: 'Your printers' });
+await goTo(page, 'Printers');
+const panel = page.locator('.page');
 await panel.waitFor();
 const card = panel.locator('.printer-card', { hasText: 'X1C' });
 await card.getByText('Printing', { exact: true }).waitFor({ timeout: 15000 });
@@ -359,11 +359,13 @@ check(
 );
 
 console.log('[7/9] Sending a sliced print ...');
-await panel.getByRole('button', { name: /Close/ }).click();
+await goTo(page, 'Prepare');
 await page.locator('input[type="file"][data-model-input]').setInputFiles(path.resolve('fixtures/test-cube.stl'));
 await page.waitForSelector('text=Ready to slice');
+await openWindow(page, 'Printer');
 await page.getByLabel('Saved printer').selectOption({ label: 'X1C' });
-await page.getByRole('button', { name: 'Slice', exact: true }).click();
+await closeWindow(page, 'Printer');
+await slicePlate(page);
 const send = page.getByRole('button', { name: 'Send to X1C' });
 await send.waitFor({ timeout: 120000 });
 check(await page.getByLabel(/Print from the AMS/).isVisible(), 'a Bambu printer is offered the AMS');
@@ -373,7 +375,7 @@ const name = 'test-cube.gcode.3mf';
 check(printer.uploads[name]?.length > 1000, 'the sliced 3MF is uploaded to the printer by FTPS');
 check(printer.uploads[name].subarray(0, 2).toString() === 'PK', 'and it is a 3MF (a zip file)');
 check(!printer.told.includes('project_file'), 'without being started unless asked');
-await page.getByLabel(/Start printing immediately/).check();
+await page.getByRole('radio', { name: /^Start printing/ }).check();
 await page.getByLabel(/Print from the AMS/).check();
 await send.click();
 await until('the start command', () => printer.told.includes('project_file'), 30000);
@@ -416,8 +418,8 @@ const saved = await page.evaluate(
 	[address, A1_SERIAL, CODE],
 );
 check(saved === 200, 'an A1 is saved too');
-await page.getByRole('button', { name: 'Printers', exact: true }).click();
-const again = page.getByRole('dialog', { name: 'Your printers' });
+await goTo(page, 'Printers');
+const again = page.locator('.page');
 const a1 = again.locator('.printer-card').filter({ has: page.getByText('A1', { exact: true }) });
 const picture = a1.locator('img.printer-cam');
 await picture.waitFor({ timeout: 60000 });
@@ -428,6 +430,13 @@ check(
 		camera.logins[0].subarray(48, 56).toString() === CODE,
 	'it logged in to the camera as bblp with the access code',
 );
+// both are at the fake printer's one address, and a picture just taken there is used again: the X1 has to be the only one asking
+await page.evaluate(async () => {
+	const a1 = (await (await fetch('/printers')).json()).find((p) => p.name === 'A1');
+	await fetch(`/printers/${a1.id}`, { method: 'DELETE' });
+});
+await goTo(page, 'Prepare');
+await goTo(page, 'Printers');
 const x1 = again.locator('.printer-card').filter({ has: page.getByText('X1C', { exact: true }) });
 await x1.getByText(/camera is not answering/).waitFor({ timeout: 60000 });
 check(!(await x1.innerText()).includes(CODE), 'an X1 whose stream cannot be opened says so, without the access code');
@@ -450,9 +459,9 @@ await page.evaluate(
 	},
 	[address, A1_SERIAL, CODE],
 );
-await again.getByRole('button', { name: /Close/ }).click();
-await page.getByRole('button', { name: 'Printers', exact: true }).click();
-const p1s = page.getByRole('dialog', { name: 'Your printers' }).locator('.printer-card', { hasText: 'P1S' });
+await goTo(page, 'Prepare');
+await goTo(page, 'Printers');
+const p1s = page.locator('.page').locator('.printer-card', { hasText: 'P1S' });
 await p1s.getByText('Printing', { exact: true }).waitFor({ timeout: 30000 });
 check((await p1s.getByText(/Monitor only/).count()) === 1, 'a monitor-only printer says it can only be watched');
 check((await p1s.getByRole('button', { name: /Pause|Resume|Cancel/ }).count()) === 0, 'and has no buttons for the print');

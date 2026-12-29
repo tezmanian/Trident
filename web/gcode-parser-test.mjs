@@ -20,7 +20,7 @@ const { parseGcode } = await vite.ssrLoadModule('/src/gcodeParser.ts');
 const square = (z) => [`G1 X10 Y10 Z${z} F3000`, 'G1 X20 Y10 E0.5', 'G1 X20 Y20 E0.5', 'G1 X10 Y20 E0.5'];
 const gcode = (...lines) => `M83\n${lines.flat().join('\n')}\n`;
 
-console.log('[1/4] OrcaSlicer’s own markers (every printer but a Bambu one) ...');
+console.log('[1/5] OrcaSlicer’s own markers (every printer but a Bambu one) ...');
 const orca = parseGcode(
 	gcode(
 		[';LAYER_CHANGE', ';Z:0.2', ';HEIGHT:0.2', ';TYPE:Outer wall'],
@@ -33,7 +33,7 @@ check(orca.layers.length === 2, 'each ;LAYER_CHANGE starts a layer');
 check(orca.layers[0].height === 0.2, 'a layer’s height is read from ;HEIGHT:');
 check(orca.layers[0].segments.every((s) => !s.isSupport) && orca.layers[1].segments.every((s) => s.isSupport), ';TYPE: marks support');
 
-console.log('[2/4] A Bambu printer’s G-code (as OrcaSlicer writes it for an A1 mini) ...');
+console.log('[2/5] A Bambu printer’s G-code (as OrcaSlicer writes it for an A1 mini) ...');
 const bambu = parseGcode(
 	gcode(
 		['; CHANGE_LAYER', '; Z_HEIGHT: 0.2', '; LAYER_HEIGHT: 0.2', '; layer num/total_layer_count: 1/3', '; FEATURE: Outer wall'],
@@ -58,11 +58,11 @@ check(
 	'the feature changes back to a wall in the next layer',
 );
 
-console.log('[3/4] Bambu Studio’s spelling of the height ...');
+console.log('[3/5] Bambu Studio’s spelling of the height ...');
 const studio = parseGcode(gcode(['; CHANGE_LAYER', '; Z_HEIGHT: 0.28', '; LAST_Z: 0', '; HEIGHT: 0.28'], square(0.28)));
 check(studio.layers.length === 1 && studio.layers[0].height === 0.28, '; HEIGHT: gives the height too');
 
-console.log('[4/4] What must not change ...');
+console.log('[4/5] What must not change ...');
 const interface_ = parseGcode(gcode([';LAYER_CHANGE', ';HEIGHT:0.2', ';TYPE:Support material interface'], square(0.2)));
 check(
 	interface_.layers[0].segments.every((s) => s.isSupport),
@@ -73,6 +73,13 @@ check(brim.layers[0].height === 0.2, 'only the first height of a layer is its ow
 const feature = parseGcode(gcode(['; CHANGE_LAYER', '; FEATURE: Support', '; CHANGE_LAYER', '; Z_HEIGHT: 0.4'], square(0.4)));
 check(feature.layers.length === 1, 'a layer with no moves is not a layer');
 check(parseGcode('').layers.length === 0, 'an empty file has no layers');
+
+console.log('[5/5] How long the print takes ...');
+check(
+	parseGcode(gcode(['M73 P0 R90', ';LAYER_CHANGE'], square(0.2), ['M73 P50 R45'])).printMinutes === 90,
+	'the first M73 gives the minutes left at the start',
+);
+check(parseGcode(gcode(square(0.2))).printMinutes === null, 'without one the time is not known');
 
 await vite.close();
 console.log('gcode parser check passed');

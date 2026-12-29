@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-
-const MODEL_COLOUR = 0xff6f2c;
+import { sceneColours } from './theme';
 
 /** Reads an STL, 3MF or Draco (.drc) model into a three.js object, in the file's own coordinates. */
 export function loadObject(file: File): Promise<THREE.Object3D> {
@@ -11,7 +10,7 @@ export function loadObject(file: File): Promise<THREE.Object3D> {
 	return file.arrayBuffer().then(
 		(buffer) =>
 			new Promise<THREE.Object3D>((resolve, reject) => {
-				const material = new THREE.MeshStandardMaterial({ color: MODEL_COLOUR, metalness: 0.05, roughness: 0.55 });
+				const material = new THREE.MeshStandardMaterial({ color: sceneColours().part, metalness: 0.05, roughness: 0.55 });
 				const fromGeometry = (geometry: THREE.BufferGeometry) => {
 					geometry.computeVertexNormals();
 					resolve(new THREE.Mesh(geometry, material));

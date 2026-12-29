@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { goodCube } from './stl-fixtures.mjs';
+import { openApp } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const fail = (message) => {
@@ -24,13 +25,10 @@ const check = (condition, message) => {
 };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-const justMe = page.getByRole('button', { name: 'Just me (no login)' });
-if (await justMe.isVisible()) await justMe.click();
-await page.waitForSelector('text=Trident Studio');
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+await openApp(page, BASE_URL);
 
-// How many pixels of the preview are the model's orange (the plate and background are grey).
+// How many pixels of the preview are the model's: in the dark theme it is lighter than the plate, its lines and the ground.
 async function modelPixels() {
 	await page.waitForTimeout(800); // let three.js draw a frame
 	const png = await page.locator('.viewer canvas').screenshot();
@@ -45,7 +43,7 @@ async function modelPixels() {
 		ctx.drawImage(img, 0, 0);
 		const data = ctx.getImageData(0, 0, c.width, c.height).data;
 		let n = 0;
-		for (let i = 0; i < data.length; i += 4) if (data[i] > 90 && data[i] > data[i + 1] * 1.4 && data[i + 1] >= data[i + 2]) n++;
+		for (let i = 0; i < data.length; i += 4) if (data[i] > 78) n++;
 		return n;
 	}, png.toString('base64'));
 }

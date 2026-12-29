@@ -127,7 +127,7 @@ export default function PrinterCard({ printer }: { printer: PrinterRecord }) {
 	const state = status ? status.state : 'offline';
 
 	return (
-		<article className="printer-card" aria-label={printer.name}>
+		<article id={`printer-${printer.id}`} className="printer-card" aria-label={printer.name} tabIndex={-1}>
 			<div className="printer-top">
 				<span className="printer-name">{printer.name}</span>
 				{loaded && <span className={`printer-chip ${stateTone(state)}`}>{stateLabel(state)}</span>}

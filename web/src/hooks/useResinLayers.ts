@@ -23,16 +23,16 @@ const POLLS_BEFORE_GIVING_UP = 5;
 export function useResinLayers(jobId: string | null) {
 	const [preview, setPreview] = useState<LayerPreviewStatus>(NONE);
 	const [index, setIndex] = useState(0);
-	// Whether the layer image is shown in place of the model.
+	// Whether the result and its layers are looked at (Preview) in place of the model (Prepare).
 	const [open, setOpen] = useState(false);
 	const polls = useRef(0);
 
 	// A new job starts again from no preview.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: restarts when the job changes
 	useEffect(() => {
 		setPreview(NONE);
 		setIndex(0);
-		setOpen(false);
+		// a job that is done is looked at straight away
+		setOpen(jobId !== null);
 		polls.current = 0;
 	}, [jobId]);
 
@@ -48,13 +48,6 @@ export function useResinLayers(jobId: string | null) {
 		}, POLL_INTERVAL_MS);
 		return () => clearInterval(timer);
 	}, [jobId, waiting]);
-
-	// The first time it is ready, the layer picture takes the model's place, as in the result mockup.
-	const ready = preview.status === 'ready';
-	// biome-ignore lint/correctness/useExhaustiveDependencies: opens once when this job's preview becomes ready
-	useEffect(() => {
-		if (ready) setOpen(true);
-	}, [ready, jobId]);
 
 	const request = useCallback(() => {
 		if (!jobId) return;

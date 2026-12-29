@@ -4,9 +4,8 @@ import { parseBedSize } from '../dimensions';
 import type { AppState, MainAppProps } from './useAppState';
 
 export function useViewedJob(c: AppState & Pick<MainAppProps, never>) {
-	const { viewMode, viewedJobId, currentJob, history, setViewedJobBeltTransform, setViewedJobId, setViewMode } = c;
+	const { viewedJobId, currentJob, history, setViewedJobBeltTransform, setViewedJobId, setViewMode } = c;
 
-	const showGcode = viewMode === 'gcode' && viewedJobId !== null;
 	useEffect(() => {
 		const job = viewedJobId ? ([currentJob, ...history].find((j) => j?.id === viewedJobId) ?? null) : null;
 		if (!job) {
@@ -35,11 +34,10 @@ export function useViewedJob(c: AppState & Pick<MainAppProps, never>) {
 		(jobId: string) => {
 			setViewedJobId(jobId);
 			setViewMode('gcode');
-			window.scrollTo({ top: 0, behavior: 'smooth' });
 		},
 		[setViewedJobId, setViewMode],
 	);
 
-	const backToModelView = useCallback(() => setViewMode('model'), [setViewMode]);
-	return { showGcode, viewJobGcode, backToModelView };
+	const viewedJob = [currentJob, ...history].find((j) => j?.id === viewedJobId) ?? null;
+	return { viewJobGcode, viewedJob };
 }

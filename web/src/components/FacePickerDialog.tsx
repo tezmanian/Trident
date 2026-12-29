@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { canRestOn, FaceIndex } from '../modelFaces';
 import { loadObject, type Rotation, rotationQuaternion, rotationToLayOnFace, splitObjects } from '../modelLoading';
+import { SCENE_LIGHT, sceneColours } from '../theme';
 
 interface FacePickerDialogProps {
 	file: File;
@@ -43,18 +44,18 @@ function buildScene(
 	},
 ): PickerScene {
 	const scene = new THREE.Scene();
-	scene.background = new THREE.Color(0x14171b);
+	scene.background = new THREE.Color(sceneColours().view);
 	const camera = new THREE.PerspectiveCamera(40, container.clientWidth / Math.max(container.clientHeight, 1), 0.1, 20000);
 	camera.up.set(0, 0, 1);
 	const renderer = new THREE.WebGLRenderer({ antialias: true });
 	renderer.setPixelRatio(window.devicePixelRatio);
 	renderer.setSize(container.clientWidth, container.clientHeight);
 	container.appendChild(renderer.domElement);
-	scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-	const key = new THREE.DirectionalLight(0xffffff, 0.8);
+	scene.add(new THREE.AmbientLight(0xffffff, 0.65 * SCENE_LIGHT));
+	const key = new THREE.DirectionalLight(0xffffff, 0.8 * SCENE_LIGHT);
 	key.position.set(1, -1, 2);
 	scene.add(key);
-	const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+	const fill = new THREE.DirectionalLight(0xffffff, 0.35 * SCENE_LIGHT);
 	fill.position.set(-1, 1, -0.5);
 	scene.add(fill);
 
@@ -227,7 +228,7 @@ function buildScene(
 					m.add(
 						new THREE.LineSegments(
 							new THREE.EdgesGeometry(m.geometry, 30),
-							new THREE.LineBasicMaterial({ color: 0x2a1508, transparent: true, opacity: 0.5 }),
+							new THREE.LineBasicMaterial({ color: sceneColours().edge, transparent: true, opacity: 0.5 }),
 						),
 					);
 				}
@@ -240,7 +241,7 @@ function buildScene(
 				new THREE.MeshBasicMaterial({ color: 0x8a95a5, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
 			);
 			ground.position.z = -0.3;
-			const grid = new THREE.GridHelper(gridSize, Math.round(gridSize / 10), 0x3a414b, 0x2a3038);
+			const grid = new THREE.GridHelper(gridSize, Math.round(gridSize / 10), sceneColours().gridMajor, sceneColours().grid);
 			grid.rotation.x = Math.PI / 2;
 			grid.position.z = -0.2;
 			scene.add(ground, grid);

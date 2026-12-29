@@ -9,6 +9,7 @@
 
 import http from 'node:http';
 import { chromium } from 'playwright';
+import { openApp, openWindow } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const FAKE_HOST = process.env.KLIPPER_FAKE_HOST ?? '172.17.0.1';
@@ -54,14 +55,8 @@ const pageErrors = [];
 page.on('pageerror', (err) => pageErrors.push(String(err)));
 
 console.log(`[1/6] Opening the New printer dialog (the fake Moonraker is at ${fakeUrl}) ...`);
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-const justMe = page.getByRole('button', { name: 'Just me (no login)' });
-if (await justMe.isVisible().catch(() => false)) await justMe.click();
-await page.waitForSelector('text=Trident Studio');
-// The section starts open on a fresh container and closed once a printer is chosen.
-const newPrinter = page.getByRole('button', { name: /New printer/ }).first();
-await newPrinter.waitFor({ timeout: 8000 }).catch(() => undefined); // it appears once the profile list has loaded
-if (!(await newPrinter.isVisible())) await page.getByText(/^Printer settings/).click();
+await openApp(page, BASE_URL);
+const newPrinter = (await openWindow(page, 'Printer')).getByRole('button', { name: /New printer/ }).first();
 await newPrinter.click();
 const dialog = page.getByRole('dialog', { name: 'New printer' });
 await dialog.waitFor();

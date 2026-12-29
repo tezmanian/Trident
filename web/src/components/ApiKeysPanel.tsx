@@ -3,9 +3,9 @@ import { createApiKey, listApiKeys, revokeApiKey } from '../api';
 import { accessChoice, accessNote, keyDetail, SCOPES } from '../apiKeyText';
 import type { ApiKeyCreated, ApiKeyInfo, ApiKeyScope } from '../types';
 
-// The settings menu's "API keys…": keys another program (Holecraft, a script) uses to talk to this Trident without
+// The API keys of the settings page: keys another program (Holecraft, a script) uses to talk to this Trident without
 // a login. A key is shown once, when it is made; only a hash is kept (api/app/userstore.py).
-export default function ApiKeysPanel({ onBack }: { onBack: () => void }) {
+export default function ApiKeysPanel() {
 	const [keys, setKeys] = useState<ApiKeyInfo[] | null>(null);
 	const [created, setCreated] = useState<ApiKeyCreated | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -30,12 +30,11 @@ export default function ApiKeysPanel({ onBack }: { onBack: () => void }) {
 	}
 	return (
 		<>
-			<div className="settings-status">API keys</div>
 			<p className="auth-hint">A key lets another program use this Trident without logging in. It is shown once, when you make it.</p>
 			{keys?.map((key) => (
 				<KeyRow key={key.id} info={key} onRevoked={refresh} onError={setError} />
 			))}
-			<NewKeyForm onCreated={setCreated} onBack={onBack} />
+			<NewKeyForm onCreated={setCreated} />
 			{error && <div className="job-error">{error}</div>}
 		</>
 	);
@@ -61,7 +60,7 @@ function KeyRow({ info, onRevoked, onError }: { info: ApiKeyInfo; onRevoked: () 
 	);
 }
 
-function NewKeyForm({ onCreated, onBack }: { onCreated: (key: ApiKeyCreated) => void; onBack: () => void }) {
+function NewKeyForm({ onCreated }: { onCreated: (key: ApiKeyCreated) => void }) {
 	const [name, setName] = useState('');
 	const [scope, setScope] = useState<ApiKeyScope>('upload');
 	const [busy, setBusy] = useState(false);
@@ -94,9 +93,6 @@ function NewKeyForm({ onCreated, onBack }: { onCreated: (key: ApiKeyCreated) => 
 			<div className="auth-form-actions">
 				<button type="submit" disabled={busy || !name.trim()}>
 					{busy ? 'Making…' : 'Make key'}
-				</button>
-				<button type="button" className="link-button" onClick={onBack}>
-					Back
 				</button>
 			</div>
 			{error && <div className="job-error">{error}</div>}

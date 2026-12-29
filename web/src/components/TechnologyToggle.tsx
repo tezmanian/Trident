@@ -1,14 +1,14 @@
 import type { Technology } from '../hooks/useResin';
 
 const CHOICES: { value: Technology; label: string }[] = [
-	{ value: 'fdm', label: 'FDM' },
+	{ value: 'fdm', label: 'Filament' },
 	{ value: 'resin', label: 'Resin' },
 ];
 
-// Switches the right-hand panel between filament printers and resin printers.
+// Switches between filament printers and resin printers.
 export default function TechnologyToggle({ technology, onChange }: { technology: Technology; onChange: (t: Technology) => void }) {
 	return (
-		<fieldset className="technology-toggle" aria-label="Printer technology">
+		<fieldset className="segmented" aria-label="Printer technology">
 			{CHOICES.map(({ value, label }) => (
 				<button
 					key={value}

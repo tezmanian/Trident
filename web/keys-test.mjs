@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { openApp, openSettings } from './test-app.mjs';
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? 'http://localhost:8000';
 const fail = (message) => {
@@ -24,14 +25,10 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 
 console.log(`[1/7] Loading ${BASE_URL} and choosing single-user mode ...`);
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-await page.getByRole('button', { name: 'Just me (no login)' }).click();
-await page.waitForSelector('text=Trident Studio');
+await openApp(page, BASE_URL);
 
 console.log('[2/7] Making an upload-only key ...');
-await page.getByRole('button', { name: 'Settings' }).click();
-await page.getByRole('button', { name: 'API keys…' }).click();
-const panel = page.locator('.settings-panel');
+const panel = await openSettings(page, 'API keys');
 await panel.getByLabel('Name', { exact: true }).fill('Holecraft');
 await panel.locator('select').selectOption({ label: 'Holecraft: upload models only' });
 await panel.getByRole('button', { name: 'Make key' }).click();
@@ -60,9 +57,7 @@ check(!page.url().includes('model='), 'the address no longer asks for the model 
 check((await page.locator('.viewer canvas').count()) > 0, 'the model is in the viewer');
 
 console.log('[5/7] Revoking the key ...');
-await page.getByRole('button', { name: 'Settings' }).click();
-await page.getByRole('button', { name: 'API keys…' }).click();
-const second = page.locator('.settings-panel');
+const second = await openSettings(page, 'API keys');
 await second.getByRole('button', { name: 'Revoke' }).click();
 await second.getByRole('button', { name: 'Really revoke?' }).click();
 await second.getByText('Uploads models only').waitFor({ state: 'detached' });
@@ -79,9 +74,7 @@ check(!page.url().includes('model='), 'a model that cannot be found still clears
 
 console.log("[7/7] A key for Holecraft's resin tools (hollow, supports) ...");
 await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-await page.getByRole('button', { name: 'Settings' }).click();
-await page.getByRole('button', { name: 'API keys…' }).click();
-const third = page.locator('.settings-panel');
+const third = await openSettings(page, 'API keys');
 await third.getByLabel('Name', { exact: true }).fill('Holecraft resin tools');
 await third.locator('select').selectOption({ label: 'Holecraft resin tools: upload models, hollow them, place supports' });
 await third.getByRole('button', { name: 'Make key' }).click();

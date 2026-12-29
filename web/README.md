@@ -22,18 +22,44 @@ Docker container, or `cd ../api && uvicorn app.main:app --reload`).
 
 ## How the main screen is put together
 
-The screen is `src/App.tsx` (the login gates) around `components/MainView.tsx`, which is made of a few panels
-(`MainViewerPanel`, `MainSettingsPanel`, `MainDialogs`, ...). All of its state lives in `hooks/useAppState.ts`; each hook next to it
+The screen is `src/App.tsx` (the login gates) around `components/MainView.tsx`: the header (`MainHeader`) with the three areas, and
+below it the area that is open.
+
+- **Prepare** (`PrepareArea`): the tools on the left (`ToolRail`), the plate in the middle (`ModelPreview`, a drop zone around `Viewer`) and
+  the print setup on the right (`SetupPanel`): one line each for printer, material and quality, the objects (`ObjectsPanel`), the common
+  settings in tabs (`QuickSettings`), and Slice, always in view, in `SliceFoot`.
+- **Preview** (`PreviewArea`): the layers (`GcodeViewer`, or the exposure pictures in `ResinPreview`), and beside them the result,
+  `SendToPrinterControl`, the download and the job history. A finished slice opens it.
+- **Printers** (`PrintersPage`), the app's settings behind the cog (`SettingsPage`) and **All settings** (`AllSettingsPage`) are pages laid
+  over the plate, which stays mounted (and `inert`) under them.
+
+A setup line or tool opens a window (`SetupWindows`, with `SetupWindow` as its frame: it takes the keyboard, closes with Done or Escape and
+gives the focus back). Which area and window are open is in `hooks/useArea.ts`. Bigger dialogs belong in `MainDialogs`, so that nothing on
+the page can cover them.
+
+All other state lives in `hooks/useAppState.ts`; each hook next to it
 (`usePrinterChoice`, `useSlice`, `useProfileLists`, ...) holds the logic for one job and is called, in order, by
 `hooks/useAppController.ts`. The panels get the controller's result as `c` and read what they need from it. Plain logic that does not
-need React (building the slicer's settings, naming a default profile) is in `appHelpers.ts` and `sliceRequest.ts`.
+need React (building the slicer's settings, naming a default profile, what was changed for a print, where an object is) is in
+`appHelpers.ts`, `sliceRequest.ts`, `settingValues.ts` and `objectPlaces.ts`; `npm run test:setup` checks the last two.
 Biome holds every function to a cognitive complexity of 15, so a new feature goes in its own small hook or component.
 
-Resin printing is a second mode of the same panel: `TechnologyToggle` switches `MainSettingsPanel` between the filament settings and `ResinPanel`, whose state is in `hooks/useResin.ts` (a saved resin printer is a saved printer with `technology: "resin"`, its resin in `filament_profiles` and its slice settings in `resin_settings`; `useSavedPrinterApply` switches mode when one is chosen) and whose request-building is in `resinSettings.ts`. `npm run smoke:resin` (`resin-test.mjs`) checks it in a browser against a running container.
+### Colours and themes
 
-Mixed colours are a section of `MainSettingsPanel` (`components/MixedColours.tsx`, with `MixEditor`, `MixMatch` and `MixLayerStrip`). Their state (`mixes`, `mixSublayers`) is in `useAppState`, `hooks/useMixedColours.ts` adds, edits and removes them and asks the server for each mix's colour, and the plain logic (recipes, which slot number a mix has, how assignments follow a removed mix or a changed filament count) is in `mixedColours.ts`. A mix is slot number (filaments + its position); `NozzleAssignment` offers it after the physical slots, and a slice with a mix always sends the full list of physical materials. `npm run test:mixing` checks the logic and `npm run smoke:mixing` (`mixing-test.mjs`) the screen against a running container.
+The app follows the system's light or dark theme. The colours are CSS variables in `src/index.css` (neutral greys; gold is only for what is
+chosen or active, and the one main button of the dark theme): use those, not colours of your own. `App.css` has the screens, `dialogs.css` the
+dialogs. The 3D scenes cannot read CSS variables and take theirs from `src/theme.ts`. The small picture put into the G-code is always drawn
+in the same colours, whatever the theme (`captureModelSquare` in `Viewer.tsx`).
+Under 900 px (a phone) the areas move to the bottom of the screen and Slice stays above them.
 
-Splitting a model into its separate parts is the `SplitSection` button in `MainViewerPanel` (not in resin mode) with `SplitDialog`, which asks the server for the parts; `hooks/useSplit.ts` splits and puts the new model in the old one's place. `npm run smoke:split` (`split-test.mjs`) checks it in a browser against a running container with the real slicer.
+`npm run smoke:look` (`look-test.mjs`) goes through all of it in a browser: names, keyboard, contrast of every text in both themes and the
+phone layout. Set `LOOK_SHOTS=<folder>` to keep the screenshots. `test-app.mjs` holds what the browser tests share.
+
+Resin printing is a second mode of the same screen: `TechnologyToggle` switches the setup between the filament settings and `ResinSettings`, whose state is in `hooks/useResin.ts` (a saved resin printer is a saved printer with `technology: "resin"`, its resin in `filament_profiles` and its slice settings in `resin_settings`; `useSavedPrinterApply` switches mode when one is chosen) and whose request-building is in `resinSettings.ts`. `npm run smoke:resin` (`resin-test.mjs`) checks it in a browser against a running container.
+
+Mixed colours are a section of the Material window (`components/MixedColours.tsx`, with `MixEditor`, `MixMatch` and `MixLayerStrip`). Their state (`mixes`, `mixSublayers`) is in `useAppState`, `hooks/useMixedColours.ts` adds, edits and removes them and asks the server for each mix's colour, and the plain logic (recipes, which slot number a mix has, how assignments follow a removed mix or a changed filament count) is in `mixedColours.ts`. A mix is slot number (filaments + its position); `NozzleAssignment` offers it after the physical slots, and a slice with a mix always sends the full list of physical materials. `npm run test:mixing` checks the logic and `npm run smoke:mixing` (`mixing-test.mjs`) the screen against a running container.
+
+Splitting a model into its separate parts is the Split tool and the button under Objects (not in resin mode) with `SplitDialog`, which asks the server for the parts; `hooks/useSplit.ts` splits and puts the new model in the old one's place. `npm run smoke:split` (`split-test.mjs`) checks it in a browser against a running container with the real slicer.
 
 `npm run smoke:viewer` (`viewer-test.mjs`) checks that the model preview draws a whole solid, also for a file whose triangles are wound inward; the preview materials are double-sided for that reason, so keep them so.
 

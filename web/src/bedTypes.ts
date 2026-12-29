@@ -40,3 +40,9 @@ export function supportedBedTypes(filaments: Record<string, unknown>[]): string[
 export function pickBedType(supported: string[], printerDefault: string | null): string {
 	return printerDefault && supported.includes(printerDefault) ? printerDefault : supported[0];
 }
+
+/** The build plate a print starts on before anyone chooses one: the printer's own, or the slicer's, as long as the material can use it. */
+export function startingBedType(known: string[], fallback: string, printerDefault: string | null, allowed: string[] | null): string {
+	const plate = printerDefault && known.includes(printerDefault) ? printerDefault : fallback;
+	return allowed && allowed.length > 0 && !allowed.includes(plate) ? pickBedType(allowed, printerDefault) : plate;
+}

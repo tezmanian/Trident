@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useRef, useState } from 'react';
 
 interface UploaderProps {
 	onFileSelected: (file: File) => void;
@@ -6,9 +6,20 @@ interface UploaderProps {
 	uploadStatus: 'idle' | 'uploading' | 'done' | 'error';
 	// Set when the upload-time check auto-fixed (or flagged) the mesh.
 	meshNote?: string | null;
+	// More about the model, after its status: its size, copies.
+	summary?: string;
+	children: ReactNode;
 }
 
-export default function Uploader({ onFileSelected, fileName, uploadStatus, meshNote }: UploaderProps) {
+function statusText({ fileName, uploadStatus, meshNote }: Pick<UploaderProps, 'fileName' | 'uploadStatus' | 'meshNote'>): string {
+	if (!fileName) return 'STL, 3MF, OBJ or STEP: open one, or drop it on the plate.';
+	if (uploadStatus === 'uploading') return fileName.toLowerCase().endsWith('.stl') ? 'Uploading and checking the mesh…' : 'Uploading…';
+	if (uploadStatus === 'error') return 'Upload failed. Open the model again to retry.';
+	return meshNote ? `Ready to slice · ${meshNote}` : 'Ready to slice';
+}
+
+/** The middle of the screen: the model's name with the button to open another, over whatever shows it. A file can be dropped anywhere on it. */
+export default function Uploader({ onFileSelected, fileName, uploadStatus, meshNote, summary, children }: UploaderProps) {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const [dragOver, setDragOver] = useState(false);
 
@@ -16,47 +27,50 @@ export default function Uploader({ onFileSelected, fileName, uploadStatus, meshN
 		const file = files?.[0];
 		if (file) onFileSelected(file);
 	};
+	const left = (e: DragEvent<HTMLElement>) => {
+		if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+	};
 
 	return (
-		<div
-			role="button"
-			tabIndex={0}
-			onKeyDown={(e) => {
-				if (e.key === 'Enter' || e.key === ' ') {
-					e.preventDefault();
-					inputRef.current?.click();
-				}
-			}}
-			className={`uploader${dragOver ? ' uploader-drag' : ''}`}
-			onClick={() => inputRef.current?.click()}
+		<section
+			className={`plate uploader${dragOver ? ' drag' : ''}`}
+			aria-label="Plate"
 			onDragOver={(e) => {
 				e.preventDefault();
 				setDragOver(true);
 			}}
-			onDragLeave={() => setDragOver(false)}
+			onDragLeave={left}
 			onDrop={(e) => {
 				e.preventDefault();
 				setDragOver(false);
 				handleFiles(e.dataTransfer.files);
 			}}
 		>
-			{/* No `accept`: iPadOS greys out .stl and .3mf when extensions are listed, and the server checks the file anyway. */}
-			<input ref={inputRef} type="file" data-model-input hidden onChange={(e) => handleFiles(e.target.files)} />
-			{fileName ? (
-				<>
-					<strong title={fileName}>{fileName}</strong>
-					<span className="uploader-status">
-						{uploadStatus === 'uploading' && (fileName.toLowerCase().endsWith('.stl') ? 'Uploading and checking the mesh…' : 'Uploading…')}
-						{uploadStatus === 'done' && (meshNote ? `Ready to slice · ${meshNote}` : 'Ready to slice')}
-						{uploadStatus === 'error' && 'Upload failed — click to retry'}
-					</span>
-				</>
-			) : (
-				<>
-					<strong>Drop an STL/3MF/OBJ/STEP here</strong>
-					<span className="uploader-status">or click to choose a file</span>
-				</>
-			)}
-		</div>
+			<div className="plate-head">
+				<div className="plate-title">
+					<h1 title={fileName ?? undefined}>{fileName ?? 'No model yet'}</h1>
+					<p>
+						<span role="status">{statusText({ fileName, uploadStatus, meshNote })}</span>
+						{summary && <span className="uploader-summary"> · {summary}</span>}
+					</p>
+				</div>
+				{/* No `accept`: iPadOS greys out .stl and .3mf when extensions are listed, and the server checks the file anyway. */}
+				<input
+					ref={inputRef}
+					type="file"
+					data-model-input
+					hidden
+					onChange={(e) => {
+						handleFiles(e.target.files);
+						// so that opening the same file again counts as a change
+						e.target.value = '';
+					}}
+				/>
+				<button type="button" className="preview-button" onClick={() => inputRef.current?.click()}>
+					Open model
+				</button>
+			</div>
+			{children}
+		</section>
 	);
 }

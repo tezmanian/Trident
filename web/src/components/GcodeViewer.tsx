@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { gcodeDownloadUrl } from '../api';
 import type { BeltTransform } from '../beltTransform';
 import { type GcodeLayer, parseGcode } from '../gcodeParser';
+import { sceneColours, useTheme } from '../theme';
 
 // Fallback only for a gcode flavor without a `;HEIGHT:` comment (see
 // GcodeLayer.height, gcodeParser.ts, which buildSolid prefers below) --
@@ -44,15 +45,14 @@ function layersBounds(layers: GcodeLayer[]): THREE.Box3 {
 
 interface GcodeViewerProps {
 	jobId: string;
-	// This job's total filament weight (api/app/gcode_stats.py), shown as a
-	// small badge over the toolpath view -- null/undefined hides it.
-	filamentUsedGrams?: number | null;
+	title: string;
 	// Non-null only for a belt printer with a real machine-frame tilt (see
 	// beltTransform.ts) -- un-shears the raw G-code back into the object's
 	// upright shape before rendering. null/undefined renders G-code as-is,
 	// same as any normal printer.
 	beltTransform?: BeltTransform | null;
-	onBackToModel: () => void;
+	// Called once the G-code is read, with how many minutes the print takes (null when it does not say).
+	onRead?: (minutes: number | null) => void;
 }
 
 type RenderMode = 'solid' | 'lines';
@@ -88,10 +88,17 @@ const EXTRUSION_WIDTH_MM = 0.42;
 // so scrubbing works identically in either mode.
 // Rendered inline in place of the 3D model Viewer (App.tsx), not a modal --
 // swapped in automatically once a slice succeeds.
-export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, onBackToModel }: GcodeViewerProps) {
+export default function GcodeViewer({ jobId, title, beltTransform, onRead }: GcodeViewerProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
-	const [layerCount, setLayerCount] = useState(0);
+	const theme = useTheme();
+	// How high the top of each layer is, in mm.
+	const [tops, setTops] = useState<number[]>([]);
+	const layerCount = tops.length;
+	const onReadRef = useRef(onRead);
+	useEffect(() => {
+		onReadRef.current = onRead;
+	}, [onRead]);
 	const [visibleLayers, setVisibleLayers] = useState(0);
 	const [renderMode, setRenderMode] = useState<RenderMode>('lines');
 	const [hasSupport, setHasSupport] = useState(false);
@@ -108,9 +115,10 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 		const container = containerRef.current;
 		if (!container) return;
 		let disposed = false;
+		const colours = sceneColours(theme);
 
 		const scene = new THREE.Scene();
-		scene.background = new THREE.Color(0x2a2e35);
+		scene.background = new THREE.Color(colours.view);
 		const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100000);
 		camera.up.set(0, 0, 1);
 		// Solid mode's shadow-mapped, per-fragment-lit InstancedMesh is the
@@ -148,7 +156,7 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 
 		// Only shown/lit in "solid" mode -- catches shadows to make layer/wall
 		// detail readable, but would just clutter the raw path view.
-		const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 1 }));
+		const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: colours.plate, roughness: 1 }));
 		ground.receiveShadow = true;
 		ground.visible = false;
 		scene.add(ground);
@@ -162,7 +170,7 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 		// travel depths project to different screen positions) reads as one
 		// line floating at a diagonal above the plate instead of two flat lines
 		// at different points along the belt.
-		let beltGrid = new THREE.GridHelper(1, 1, 0x6b7280, 0x454b54);
+		let beltGrid = new THREE.GridHelper(1, 1, colours.gridMajor, colours.grid);
 		beltGrid.rotation.x = Math.PI / 2;
 		beltGrid.visible = false;
 		scene.add(beltGrid);
@@ -202,7 +210,7 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 		// base without also lighting up a support tip or wall that's merely
 		// low in the object's own local geometry.
 		const GROUNDED_HEIGHT_MM = 1.0;
-		const groundedColor = new THREE.Color(0xffffff);
+		const groundedColor = new THREE.Color(colours.grounded);
 		// Distinct from both the per-layer rainbow (which only ever spans blue
 		// through red, see the hue formula below) and the orange solid-mode
 		// object color, so support reads as a consistent, recognizable color
@@ -343,7 +351,8 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 			})
 			.then((text) => {
 				if (disposed) return;
-				const { layers } = parseGcode(text, beltTransform);
+				const { layers, printMinutes } = parseGcode(text, beltTransform);
+				onReadRef.current?.(printMinutes);
 				if (layers.length === 0) throw new Error('No extrusion moves found in this G-code');
 				layersRef.current = layers;
 				setHasSupport(layers.some((layer) => layer.segments.some((seg) => seg.isSupport)));
@@ -362,7 +371,7 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 				scene.remove(beltGrid);
 				beltGrid.geometry.dispose();
 				(beltGrid.material as THREE.Material).dispose();
-				beltGrid = new THREE.GridHelper(planeSize, 20, 0x6b7280, 0x454b54);
+				beltGrid = new THREE.GridHelper(planeSize, 20, colours.gridMajor, colours.gridMajor);
 				beltGrid.rotation.x = Math.PI / 2;
 				beltGrid.position.set(0, 0, groundZ);
 				beltGrid.visible = renderModeRef.current === 'lines';
@@ -391,7 +400,7 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 				controls.target.set(0, 0, 0);
 				controls.update();
 
-				setLayerCount(layers.length);
+				setTops(layers.map((l) => l.segments[0].z1));
 				setVisibleLayers(layers.length);
 				rebuild(renderModeRef.current, layers.length);
 				setStatus('ready');
@@ -420,7 +429,7 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 		// (or belt-transform change), not re-run on the slider/mode toggle's own
 		// state changes (handled imperatively via the refs above).
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [jobId, beltTransform]);
+	}, [jobId, beltTransform, theme]);
 
 	// Rebuild the displayed object when the render mode is toggled, once a
 	// scene actually exists to rebuild into.
@@ -440,56 +449,85 @@ export default function GcodeViewer({ jobId, filamentUsedGrams, beltTransform, o
 		applyVisibleRef.current?.(visibleLayers);
 	}, [visibleLayers]);
 
+	const top = tops[visibleLayers - 1];
 	return (
-		<>
-			<div className="gcode-viewer-wrap">
-				<div ref={containerRef} className="gcode-viewer" />
-				{status === 'loading' && <div className="viewer-placeholder">Loading G-code…</div>}
-				{status === 'error' && <div className="viewer-placeholder">Couldn&rsquo;t load a preview for this file.</div>}
+		<section className="plate" aria-label="Sliced print">
+			<div className="plate-head">
+				<div className="plate-title">
+					<h1 title={title}>{title}</h1>
+					<p>
+						{status === 'ready'
+							? `Layer ${visibleLayers} of ${layerCount}${beltTransform || top === undefined ? '' : `, ${top.toFixed(1)} mm`}`
+							: 'Its layers'}
+					</p>
+				</div>
+				{status === 'ready' && <ModeToggle mode={renderMode} onChange={setRenderMode} />}
+			</div>
+			<div className="plate-stage">
+				<div className="gcode-viewer-wrap">
+					<div ref={containerRef} className="gcode-viewer" />
+					{status === 'loading' && <div className="viewer-placeholder">Loading G-code…</div>}
+					{status === 'error' && <div className="viewer-placeholder">Couldn&rsquo;t load a preview for this file.</div>}
+					{status === 'ready' && <Legends support={hasSupport} belt={Boolean(beltTransform) && renderMode === 'lines'} />}
+				</div>
 				{status === 'ready' && (
-					<div className="gcode-mode-toggle">
-						<button type="button" className={renderMode === 'solid' ? 'active' : ''} onClick={() => setRenderMode('solid')}>
-							Solid
-						</button>
-						<button type="button" className={renderMode === 'lines' ? 'active' : ''} onClick={() => setRenderMode('lines')}>
-							Lines
-						</button>
-					</div>
-				)}
-				{filamentUsedGrams != null && <div className="filament-badge">{filamentUsedGrams.toFixed(2)} g filament</div>}
-				{status === 'ready' && (hasSupport || (beltTransform && renderMode === 'lines')) && (
-					<div className="viewer-legends">
-						{hasSupport && (
-							<div className="viewer-legend">
-								<span className="viewer-legend-swatch support-swatch" /> support
-							</div>
-						)}
-						{beltTransform && renderMode === 'lines' && (
-							<div className="viewer-legend">
-								<span className="viewer-legend-swatch belt-contact-swatch" /> touching the belt
-							</div>
-						)}
+					<div className="layer-column">
+						<span>{layerCount}</span>
+						<input
+							type="range"
+							aria-label="Layer shown"
+							min={1}
+							max={layerCount}
+							value={visibleLayers}
+							onChange={(e) => setVisibleLayers(Number(e.target.value))}
+						/>
+						<span>1</span>
 					</div>
 				)}
 			</div>
+			<div className="plate-foot">
+				<span>Drag to turn the view, scroll to zoom</span>
+			</div>
+		</section>
+	);
+}
 
-			{status === 'ready' && (
-				<div className="gcode-layer-slider">
-					<input type="range" min={1} max={layerCount} value={visibleLayers} onChange={(e) => setVisibleLayers(Number(e.target.value))} />
-					<span>
-						Layer {visibleLayers} / {layerCount}
-					</span>
+function ModeToggle({ mode, onChange }: { mode: RenderMode; onChange: (mode: RenderMode) => void }) {
+	const modes: [RenderMode, string][] = [
+		['solid', 'Solid'],
+		['lines', 'Lines'],
+	];
+	return (
+		<div className="segmented">
+			{modes.map(([value, label]) => (
+				<button
+					key={value}
+					type="button"
+					className={mode === value ? 'selected' : ''}
+					aria-pressed={mode === value}
+					onClick={() => onChange(value)}
+				>
+					{label}
+				</button>
+			))}
+		</div>
+	);
+}
+
+// What the colours that are not a layer's own mean.
+function Legends({ support, belt }: { support: boolean; belt: boolean }) {
+	return (
+		<div className="viewer-legends">
+			{support && (
+				<div className="viewer-legend">
+					<span className="viewer-legend-swatch support-swatch" /> support
 				</div>
 			)}
-
-			<div className="gcode-actions">
-				<a className="download-button" href={gcodeDownloadUrl(jobId)} download>
-					Download G-code
-				</a>
-				<button type="button" className="preview-button" onClick={onBackToModel}>
-					Back to 3D view
-				</button>
-			</div>
-		</>
+			{belt && (
+				<div className="viewer-legend">
+					<span className="viewer-legend-swatch belt-contact-swatch" /> touching the belt
+				</div>
+			)}
+		</div>
 	);
 }

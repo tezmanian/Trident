@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import CredentialFields from './CredentialFields';
 
 interface LoginGateProps {
 	onLogin: (username: string, password: string) => Promise<unknown>;
@@ -21,27 +22,19 @@ export default function LoginGate({ onLogin }: LoginGateProps) {
 	};
 
 	return (
-		<div className="auth-gate">
-			<div className="auth-card">
-				<img className="auth-logo" src="/icon-192.png" alt="Trident logo" width={96} height={96} />
-				<h2>Sign in</h2>
-				<form onSubmit={submit} className="auth-form">
-					<label>
-						Username
-						<input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
-					</label>
-					<label>
-						Password
-						<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-					</label>
-					<div className="auth-form-actions">
-						<button type="submit" disabled={busy || !username || !password}>
-							{busy ? 'Signing in…' : 'Sign in'}
-						</button>
-					</div>
-				</form>
+		<main className="auth-gate">
+			<form className="auth-card" onSubmit={submit}>
+				<div className="auth-brand">
+					<img src="/icon-192.png" alt="" width={36} height={36} />
+					Trident Studio
+				</div>
+				<h1>Sign in</h1>
+				<CredentialFields username={username} password={password} onUsername={setUsername} onPassword={setPassword} autoFocus />
+				<button type="submit" className="wide-button" disabled={busy || !username || !password}>
+					{busy ? 'Signing in…' : 'Sign in'}
+				</button>
 				{error && <div className="job-error">{error}</div>}
-			</div>
-		</div>
+			</form>
+		</main>
 	);
 }
