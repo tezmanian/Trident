@@ -76,27 +76,17 @@ from __future__ import annotations
 
 import json
 import zipfile
-from collections.abc import Iterator
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from defusedxml import ElementTree as DET
 
 from .schemas import ColorNode, PlateInfo, ThreeMfInspection
+from .threemf_objects import objects_in
+from .threemf_stream import ModelFiles, ObjectScan
 
 _MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
 _PROJECT_SETTINGS_PATH = "Metadata/project_settings.config"
-
-# The 3MF core spec's default namespace -- every element in 3D/*.model
-# files (unlike Metadata/model_settings.config, which uses no namespace at
-# all) lives in it, so tag lookups there need the {ns} prefix even though
-# attributes (id, objectid, ...) don't.
-_3MF_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
-
-
-def _tag(name: str) -> str:
-    return f"{{{_3MF_NS}}}{name}"
-
 
 _SINGLE_IMPLICIT_PLATE = ThreeMfInspection(plates=[PlateInfo(index=1)])
 
@@ -305,30 +295,17 @@ def _representative_extruder(hex_str: str) -> int | None:
     return max(order, key=lambda s: counts[s])
 
 
-def _model_roots(zf: zipfile.ZipFile) -> Iterator[ET.Element]:
-    """The parsed root of every readable .model file in the archive."""
-    for name in zf.namelist():
-        if not name.lower().endswith(".model"):
-            continue
-        try:
-            yield DET.fromstring(zf.read(name))
-        except (ET.ParseError, KeyError):
-            continue
-
-
-def _painted_triangles(object_elem: ET.Element) -> list[int | None] | None:
+def _painted_triangles(scan: ObjectScan) -> list[int | None] | None:
     """One representative extruder per triangle of an object's mesh, or None when no triangle is painted."""
-    triangles_elem = object_elem.find(f"{_tag('mesh')}/{_tag('triangles')}")
-    if triangles_elem is None:
+    if scan.painted is None:
         return None
-    per_triangle: list[int | None] = []
-    for triangle_elem in triangles_elem.findall(_tag("triangle")):
-        raw = triangle_elem.get("paint_color")
-        per_triangle.append(_representative_extruder(raw) if raw else None)
-    return per_triangle if any(e is not None for e in per_triangle) else None
+    extruders = [None, *(_representative_extruder(raw) for raw in scan.paints)]
+    if all(e is None for e in extruders):
+        return None
+    return [extruders[n] for n in scan.painted]
 
 
-def _parse_triangle_extruders(zf: zipfile.ZipFile) -> dict[str, list[int | None]]:
+def _parse_triangle_extruders(files: ModelFiles) -> dict[str, list[int | None]]:
     """Maps a leaf object's id (same id space as _parse_id_extruders) to
     one representative extruder number per triangle in its <mesh>, in
     <triangle> document order -- matching the order the loaded 3D
@@ -340,11 +317,10 @@ def _parse_triangle_extruders(zf: zipfile.ZipFile) -> dict[str, list[int | None]
     as it already does when there's no entry at all.
     """
     result: dict[str, list[int | None]] = {}
-    for root in _model_roots(zf):
-        for object_elem in root.iter(_tag("object")):
-            obj_id = object_elem.get("id")
-            painted = _painted_triangles(object_elem) if obj_id else None
-            if obj_id and painted is not None:
+    for model in files.readable():
+        for obj_id, scan in model.objects.items():
+            painted = _painted_triangles(scan)
+            if painted is not None:
                 result[obj_id] = painted
     return result
 
@@ -361,7 +337,7 @@ def _parse_model_settings(zf: zipfile.ZipFile) -> tuple[list[PlateInfo], list[in
     return _parse_plates(root), _parse_extruder_indices(root), _parse_id_extruders(root)
 
 
-def _parse_object_graph(zf: zipfile.ZipFile) -> tuple[dict[str, list[str] | None], list[str]]:
+def _parse_object_graph(files: ModelFiles) -> tuple[dict[str, list[str] | None], list[str]]:
     """Reconstructs the exact object/component tree three.js's 3MFLoader
     builds, from every .model part in the zip (the root 3D/3dmodel.model
     plus any Production-Extension sub-parts under 3D/Objects/) -- three.js
@@ -379,32 +355,14 @@ def _parse_object_graph(zf: zipfile.ZipFile) -> tuple[dict[str, list[str] | None
     """
     objects: dict[str, list[str] | None] = {}
     build_item_ids: list[str] = []
-    for root in _model_roots(zf):
-        _register_objects(root, objects)
-        build_item_ids = _build_item_ids(root) or build_item_ids
+    for model in files.readable():
+        for obj_id, scan in model.objects.items():
+            if scan.components is None:
+                objects.setdefault(obj_id, None)
+            else:
+                objects[obj_id] = [c.object_id for c in scan.components if c.object_id]
+        build_item_ids = [item.object_id for item in model.items if item.object_id] or build_item_ids
     return objects, build_item_ids
-
-
-def _register_objects(root: ET.Element, objects: dict[str, list[str] | None]) -> None:
-    """Add each object of one .model file: its child ids when it is a composite, None when it is a mesh."""
-    for object_elem in root.iter(_tag("object")):
-        obj_id = object_elem.get("id")
-        if not obj_id:
-            continue
-        components_elem = object_elem.find(_tag("components"))
-        if components_elem is None:
-            objects.setdefault(obj_id, None)
-        else:
-            objects[obj_id] = [
-                child for c in components_elem.findall(_tag("component")) if (child := c.get("objectid"))
-            ]
-
-
-def _build_item_ids(root: ET.Element) -> list[str]:
-    build_elem = root.find(_tag("build"))
-    if build_elem is None:
-        return []
-    return [item_id for item in build_elem.findall(_tag("item")) if (item_id := item.get("objectid"))]
 
 
 _MAX_COMPONENT_DEPTH = 20  # guards against a malformed/cyclic <components> reference chain
@@ -457,7 +415,7 @@ def _build_color_node(
 
 
 def _parse_color_tree(
-    zf: zipfile.ZipFile,
+    files: ModelFiles,
     id_extruders: dict[str, int],
     filament_colors: list[str],
     triangle_extruders_by_id: dict[str, list[int | None]],
@@ -468,7 +426,7 @@ def _parse_color_tree(
     """
     if not id_extruders or not filament_colors:
         return []
-    objects, build_item_ids = _parse_object_graph(zf)
+    objects, build_item_ids = _parse_object_graph(files)
     if not build_item_ids:
         return []
     return [
@@ -548,24 +506,24 @@ def inspect_3mf(path: Path) -> ThreeMfInspection:
     material split on any missing/malformed/unreadable input."""
     try:
         with zipfile.ZipFile(path) as zf:
+            files = ModelFiles(zf)  # shared, so that each .model file is read once
             plates, extruder_indices, id_extruders = _parse_model_settings(zf)
             embedded_filament_colors, embedded_filament_names = _parse_embedded_filament_info(zf)
             try:
-                triangle_extruders_by_id = _parse_triangle_extruders(zf)
+                triangle_extruders_by_id = _parse_triangle_extruders(files)
             except Exception:
                 triangle_extruders_by_id = {}
             try:
-                color_tree = _parse_color_tree(zf, id_extruders, embedded_filament_colors, triangle_extruders_by_id)
+                color_tree = _parse_color_tree(files, id_extruders, embedded_filament_colors, triangle_extruders_by_id)
             except Exception:
                 color_tree = []
+            objects = objects_in(zf, files)
     except (OSError, zipfile.BadZipFile):
         return _SINGLE_IMPLICIT_PLATE
 
-    from .threemf_objects import list_objects  # local: threemf_objects imports schemas, not this module
-
     return ThreeMfInspection(
         plates=plates or [PlateInfo(index=1)],
-        objects=list_objects(path),
+        objects=objects,
         extruder_indices=extruder_indices,
         embedded_filament_colors=embedded_filament_colors,
         embedded_filament_names=embedded_filament_names,

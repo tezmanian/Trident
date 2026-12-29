@@ -249,10 +249,11 @@ def test_copies_without_a_row_stay_stacked_and_get_their_own_uuid(tmp_path):
 def _item_boxes(path):
     import zipfile as _z
 
-    from app.threemf_objects import _read_items
+    from app.threemf_objects import _Objects, _read_items
+    from app.threemf_stream import ModelFiles
 
     with _z.ZipFile(path) as zf:
-        return {it.index: it.box for it in _read_items(zf)}
+        return {it.index: it.box for it in _read_items(_Objects(ModelFiles(zf)))}
 
 
 def test_edit_moves_one_object_and_leaves_the_others(tmp_path):

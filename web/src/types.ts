@@ -157,6 +157,29 @@ export interface ObjectInfo {
 	center_y_mm: number;
 }
 
+// A part of an object that does not touch the others.
+export interface PartInfo {
+	name: string;
+	width_mm: number;
+	depth_mm: number;
+	height_mm: number;
+	// How far its lowest point is above the plate; 0 when it stands on it.
+	above_plate_mm: number;
+}
+
+// What an object would be split into. One part: it stays as it is, and `reason` says why if it has several.
+export interface ObjectParts {
+	index: number;
+	name: string;
+	parts: PartInfo[];
+	reason: string | null;
+}
+
+export interface SplitResponse extends ModelUploadResponse {
+	// Pairs of objects whose boxes take up the same space.
+	overlapping: [string, string][];
+}
+
 // Where to put the model: the centre of its footprint, in plate coordinates.
 export interface Placement {
 	x: number;

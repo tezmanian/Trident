@@ -2,9 +2,9 @@
 
 The slicer already repairs these when it loads the file, silently. This only
 finds out what is wrong so the user can be told, and so a defect it cannot
-repair (holes) is flagged rather than discovered as a bad print. Pure Python,
-no mesh library: the file is welded by exact vertex coordinates and its edges
-are counted.
+repair (holes) is flagged rather than discovered as a bad print. No mesh
+library: the file is welded by exact vertex coordinates and its edges are
+counted, on numpy arrays, so that a large model does not fill the memory.
 
 Fixed by the slicer on load (verified against the CLI with --info):
 degenerate and duplicate triangles, inconsistent triangle orientation, and a
@@ -15,128 +15,112 @@ more than two triangles.
 from __future__ import annotations
 
 import re
-import struct
+from array import array
 from pathlib import Path
-from typing import cast
 
+import numpy as np
+
+from .mesh_parts import weld
 from .schemas import MeshReport
 
-# Above this a Python pass costs too long inside an upload request.
-_MAX_TRIANGLES = 1_500_000
+# Above this the check costs too long, and too much memory, inside an upload request.
+MAX_TRIANGLES = 5_000_000
+_CHUNK = 1 << 18
+_FACET = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("attributes", "<u2")])
 _ASCII_VERTEX = re.compile(rb"vertex\s+(\S+)\s+(\S+)\s+(\S+)")
 
 
-def _read_triangles(path: Path) -> list[tuple[tuple[float, float, float], ...]] | None:
-    """Triangles as ((x,y,z),(x,y,z),(x,y,z)); None if unreadable or too big."""
-    data = path.read_bytes()
-    if len(data) >= 84:
-        (count,) = struct.unpack_from("<I", data, 80)
-        if 84 + 50 * count == len(data):  # a binary STL's size is fixed by its header
-            if count > _MAX_TRIANGLES:
+def read_stl(path: Path) -> np.ndarray | None:
+    """The triangles of an STL as (count, 3 corners, xyz), or None if it is unreadable or too big."""
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        head = f.read(84)
+    if len(head) == 84:
+        count = int.from_bytes(head[80:84], "little")
+        if 84 + 50 * count == size:  # a binary STL's size is fixed by its header
+            if not 0 < count <= MAX_TRIANGLES:
                 return None
-            tris = []
-            for i in range(count):
-                v = struct.unpack_from("<9f", data, 84 + 50 * i + 12)
-                tris.append(((v[0], v[1], v[2]), (v[3], v[4], v[5]), (v[6], v[7], v[8])))
-            return tris
-    # ASCII
+            return np.array(np.memmap(path, _FACET, "r", 84)["corners"])
+    return _read_ascii(path)
+
+
+def _read_ascii(path: Path) -> np.ndarray | None:
+    coords = array("f")
     try:
-        coords = [(float(m.group(1)), float(m.group(2)), float(m.group(3))) for m in _ASCII_VERTEX.finditer(data)]
+        with path.open("rb") as f:
+            for line in f:
+                for found in _ASCII_VERTEX.finditer(line):
+                    coords.extend((float(found[1]), float(found[2]), float(found[3])))
+                if len(coords) > 9 * MAX_TRIANGLES:
+                    return None
     except ValueError:
         return None
-    if not coords or len(coords) % 3 or len(coords) // 3 > _MAX_TRIANGLES:
+    if not coords or len(coords) % 9:
         return None
-    return [(coords[i], coords[i + 1], coords[i + 2]) for i in range(0, len(coords), 3)]
+    return np.frombuffer(coords, np.float32).reshape(-1, 3, 3)
 
 
-Vertex = tuple[float, float, float]
-Face = tuple[int, int, int]
+def _shapes(corners: np.ndarray, places: np.ndarray) -> tuple[np.ndarray, float]:
+    """(which triangles have a repeated corner or their corners on one line, the signed volume of the others)."""
+    flat = (places[:, 0] == places[:, 1]) | (places[:, 1] == places[:, 2]) | (places[:, 0] == places[:, 2])
+    volume = 0.0
+    for i in range(0, len(corners), _CHUNK):
+        a, b, c = np.moveaxis(corners[i : i + _CHUNK].astype(np.float64), 1, 0)
+        flat[i : i + _CHUNK] |= ~np.cross(b - a, c - a).any(axis=1)
+        volumes = np.einsum("ij,ij->i", a, np.cross(b, c))
+        volume += float(volumes[~flat[i : i + _CHUNK]].sum()) / 6
+    return flat, volume
 
 
-def _is_degenerate(a: Vertex, b: Vertex, c: Vertex, ia: int, ib: int, ic: int) -> bool:
-    """A triangle with a repeated corner, or whose corners lie on one line."""
-    if ia in (ib, ic) or ib == ic:
-        return True
-    cross_x = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
-    cross_y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
-    cross_z = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-    return cross_x == 0 and cross_y == 0 and cross_z == 0
+def _unique_faces(faces: np.ndarray, place_count: int) -> np.ndarray:
+    """The faces without repeats (the same three corners in any order); the first of each is kept."""
+    low, middle, high = np.sort(faces, axis=1).astype(np.uint64).T
+    # Three numbers do not fit in one of 64 bits, so the first two are given a number for the pair.
+    _, pairs = np.unique(low * np.uint64(place_count) + middle, return_inverse=True)
+    keys = pairs.reshape(-1).astype(np.uint64) * np.uint64(place_count) + high
+    del low, middle, high, pairs
+    _, first = np.unique(keys, return_index=True)
+    return faces[np.sort(first)]
 
 
-def _tetra_volume(a: Vertex, b: Vertex, c: Vertex) -> float:
-    """Signed volume of the tetrahedron from the origin to a triangle."""
-    return (
-        a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
-    ) / 6.0
-
-
-def _welded_faces(tris) -> tuple[list[Face], int, float, int]:
-    """(faces on shared vertex ids, degenerate triangles dropped, signed volume, vertex count)."""
-    ids: dict[Vertex, int] = {}
-    faces: list[Face] = []
-    degenerate = 0
-    signed_volume = 0.0
-    for a, b, c in tris:
-        ia = ids.setdefault(a, len(ids))
-        ib = ids.setdefault(b, len(ids))
-        ic = ids.setdefault(c, len(ids))
-        if _is_degenerate(a, b, c, ia, ib, ic):
-            degenerate += 1
-            continue
-        faces.append((ia, ib, ic))
-        signed_volume += _tetra_volume(a, b, c)
-    return faces, degenerate, signed_volume, len(ids)
-
-
-def _unique_faces(faces: list[Face]) -> tuple[list[Face], int]:
-    """The faces with repeats (the same three corners in any order) dropped, and how many were dropped."""
-    seen: set[Face] = set()
-    unique: list[Face] = []
-    for f in faces:
-        key = cast("Face", tuple(sorted(f)))
-        if key not in seen:
-            seen.add(key)
-            unique.append(f)
-    return unique, len(faces) - len(unique)
-
-
-def _edge_counts(faces: list[Face], vertex_count: int) -> tuple[int, int, int]:
+def _edge_counts(faces: np.ndarray, place_count: int) -> tuple[int, int, int]:
     """(open edges, edges shared by more than two faces, edges whose two faces disagree on direction)."""
-    # edge -> forward uses + 65536 * backward uses (a<b counts as forward)
-    edges: dict[int, int] = {}
-    n = vertex_count + 1
-    for a, b, c in faces:
-        for u, v in ((a, b), (b, c), (c, a)):
-            key = (u * n + v) if u < v else (v * n + u)
-            edges[key] = edges.get(key, 0) + (1 if u < v else 65536)
-    open_edges = nonmanifold = inconsistent = 0
-    for val in edges.values():
-        forward, backward = val & 0xFFFF, val >> 16
-        uses = forward + backward
-        if uses == 1:
-            open_edges += 1
-        elif uses > 2:
-            nonmanifold += 1
-        elif forward != backward:
-            inconsistent += 1
-    return open_edges, nonmanifold, inconsistent
+    starts = np.concatenate([faces[:, 0], faces[:, 1], faces[:, 2]]).astype(np.int64)
+    ends = np.concatenate([faces[:, 1], faces[:, 2], faces[:, 0]]).astype(np.int64)
+    forward = starts < ends
+    keys = np.minimum(starts, ends) * place_count + np.maximum(starts, ends)
+    del starts, ends
+    order = np.argsort(keys)
+    keys, forward = keys[order], forward[order]
+    del order
+    first = np.flatnonzero(np.concatenate([[True], keys[1:] != keys[:-1]])) if len(keys) else np.empty(0, np.int64)
+    uses = np.diff(first, append=len(keys))
+    ahead = np.add.reduceat(forward.astype(np.int64), first) if len(first) else first
+    return (
+        int(np.count_nonzero(uses == 1)),
+        int(np.count_nonzero(uses > 2)),
+        int(np.count_nonzero((uses == 2) & (ahead != 1))),
+    )
 
 
 def analyze_stl(path: Path) -> MeshReport | None:
     """None when the file cannot be analysed (not a readable STL, too large)."""
     try:
-        tris = _read_triangles(path)
+        corners = read_stl(path)
     except OSError:
         return None
-    if not tris:
+    if corners is None:
         return None
-
-    faces, degenerate, signed_volume, vertex_count = _welded_faces(tris)
-    unique, duplicate = _unique_faces(faces)
-    open_edges, nonmanifold, inconsistent = _edge_counts(unique, vertex_count)
+    places, place_count = weld(corners.reshape(-1, 3))
+    places = places.reshape(-1, 3)
+    flat, signed_volume = _shapes(corners, places)
+    del corners
+    faces = places[~flat]
+    unique = _unique_faces(faces, place_count)
+    open_edges, nonmanifold, inconsistent = _edge_counts(unique, place_count)
     return MeshReport(
-        degenerate_faces=degenerate,
-        duplicate_faces=duplicate,
+        degenerate_faces=int(flat.sum()),
+        duplicate_faces=len(faces) - len(unique),
         inconsistent_edges=inconsistent,
         inverted=signed_volume < 0 and inconsistent == 0 and open_edges == 0,
         open_edges=open_edges,

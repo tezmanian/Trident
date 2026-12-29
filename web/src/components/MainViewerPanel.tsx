@@ -5,6 +5,7 @@ import NozzleAssignment from './NozzleAssignment';
 import ObjectsSection from './ObjectsSection';
 import PositionSection from './PositionSection';
 import ResinLayerPane from './ResinLayerPane';
+import SplitSection from './SplitSection';
 
 // The left panel: the model with its controls, or the sliced G-code once a job is being looked at.
 export default function MainViewerPanel({ c }: { c: AppCtx }) {
@@ -20,6 +21,7 @@ export default function MainViewerPanel({ c }: { c: AppCtx }) {
 				<>
 					<ModelPreview c={c} />
 					<PositionSection c={c} />
+					<SplitSection c={c} />
 					<ObjectsSection c={c} />
 					<NozzleAssignment c={c} />
 				</>

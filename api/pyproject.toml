@@ -120,7 +120,7 @@ reportArgumentType = false
 
 [[tool.pyright.executionEnvironments]]
 root = "tests_slicer"
-extraPaths = ["."]
+extraPaths = [".", "tests"]
 reportOptionalMemberAccess = false
 reportOptionalSubscript = false
 

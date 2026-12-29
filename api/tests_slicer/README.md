@@ -27,3 +27,6 @@ count, printer and assignment that reproduce it and add that row.
 
 `test_mixed_filament.py` checks mixed (virtual) colour slots the same way: a model printed on a mix of two or three nozzles must
 use only those nozzles, in the ratio asked for (see `docs/MIXED_COLOUR.md`).
+
+`test_split.py` checks that the slicer takes what splitting a model into objects writes: every object where it was, with its paint,
+a cavity still hollow, and one object left out.

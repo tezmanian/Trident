@@ -35,6 +35,7 @@ import { useSettingsCrud } from './useSettingsCrud';
 import { useSignature } from './useSignature';
 import { useSlice } from './useSlice';
 import { useSlotHandlers } from './useSlotHandlers';
+import { useSplit } from './useSplit';
 import { useVendorChange } from './useVendorChange';
 import { useViewedJob } from './useViewedJob';
 
@@ -56,6 +57,7 @@ export function useAppController(props: MainAppProps) {
 	const modelUpload = useModelUpload({ ...props, ...state });
 	useOpenModelFromUrl(modelUpload.handleOpenModel);
 	const modelOps = useModelOps({ ...props, ...state, ...modelUpload });
+	const splitting = useSplit({ ...props, ...state, ...modelUpload });
 	const objectsView = useObjectsView({ ...props, ...state });
 	const beltRow = useBeltRow({ ...props, ...state, ...objectsView });
 	const scaleFit = useScaleFit({ ...props, ...state, ...objectsView, ...beltRow });
@@ -91,6 +93,7 @@ export function useAppController(props: MainAppProps) {
 		...profileApply,
 		...modelUpload,
 		...modelOps,
+		...splitting,
 		...objectsView,
 		...beltRow,
 		...scaleFit,
