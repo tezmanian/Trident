@@ -4,7 +4,7 @@ import zipfile
 import pytest
 from mesh_shapes import box, joined, mesh_xml, write_3mf, write_stl
 
-from app import cli_runner
+from app import cli_runner, split_objects
 from app.routers import models as models_router
 from app.routers.models import resolve_model_original_name
 
@@ -155,6 +155,8 @@ def test_an_stl_is_converted_first_and_its_objects_get_its_name(client, tmp_path
     monkeypatch.setattr(cli_runner, "convert_model", convert)
     model_id = _upload(client, "bracket.stl", write_stl(tmp_path / "a.stl", _APART).read_bytes())
     made = client.post(f"/models/{model_id}/split", json={"set_down": False}).json()
+    with zipfile.ZipFile(io.BytesIO(client.get(f"/models/{made['model_id']}/file").content)) as zf:
+        assert 'transform="1 0 0 0 1 0 0 0 1 0 0 -5"' not in zf.read("3D/3dmodel.model").decode()
     listed = client.get(f"/models/{made['model_id']}/plates").json()["objects"]
     assert [o["name"] for o in listed] == ["bracket_1", "bracket_2"] and made["filename"] == "bracket.3mf"
 
@@ -171,6 +173,18 @@ def test_what_cannot_be_split_is_a_422_and_leaves_nothing_behind(client, tmp_pat
     assert [a.status_code for a in answers] == [422] * 4
     assert "nothing to split" in answers[0].json()["detail"]
     assert sorted(p.name for p in data_dirs["models"].glob("*.3mf")) == stored
+
+
+def test_a_split_that_fails_halfway_leaves_nothing_behind(client, tmp_path, data_dirs, monkeypatch):
+    def fail(_source, dest, **_options):
+        dest.write_bytes(b"half")
+        raise ValueError("broken off")
+
+    model_id = _upload(client, "set.3mf", _set_3mf(tmp_path))
+    before = set(data_dirs["models"].iterdir())
+    monkeypatch.setattr(split_objects, "split_3mf", fail)
+    assert client.post(f"/models/{model_id}/split", json={}).status_code == 422
+    assert set(data_dirs["models"].iterdir()) == before
 
 
 def test_someone_elses_model_cannot_be_split(client, tmp_path, monkeypatch):

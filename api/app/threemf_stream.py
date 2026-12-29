@@ -23,6 +23,7 @@ import numpy as np
 CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 PROD = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 _CHUNK = 1 << 20
+_POINTS_AT_ONCE = 100_000
 
 Matrix = list[float]  # 3MF row-vector affine: m00 m01 m02 m10 m11 m12 m20 m21 m22 tx ty tz
 Box = tuple[tuple[float, float, float], tuple[float, float, float]]  # (min, max)
@@ -178,7 +179,7 @@ class _ScanHandler:
     def start_vertex(self, attributes: dict[str, str]) -> None:
         get = attributes.get
         self._points.extend((float(get("x", 0)), float(get("y", 0)), float(get("z", 0))))
-        if len(self._points) >= 300_000:
+        if len(self._points) >= 3 * _POINTS_AT_ONCE:
             self._measure()
 
     def _measure(self) -> None:

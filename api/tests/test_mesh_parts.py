@@ -31,10 +31,9 @@ def test_triangles_are_joined_by_where_their_corners_are_not_by_their_numbers():
 
 
 def test_minus_zero_is_the_same_place_as_zero():
-    vertices, faces = box(0, 0, 0, 10, 10, 10)
-    loose = [vertices[i] for face in faces for i in face]
-    signed = [tuple(-0.0 if v == 0 and n % 2 else v for v in p) for n, p in enumerate(loose)]
-    assert _find((signed, [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(faces))])).count == 1
+    (below, faces), above = box(-10, -10, -10, 10, 10, 10), box(0, 0, 0, 5, 5, 5)
+    signed = [tuple(-0.0 if v == 0 else v for v in p) for p in below]
+    assert _find(joined((signed, faces), above)).count == 1
 
 
 def test_parts_sharing_only_a_corner_stay_together():
@@ -56,6 +55,27 @@ def test_a_loose_part_inside_a_cavity_is_its_own():
         box(12, 12, 12, 1, 1, 1, inward=True),
     )
     assert _sizes(_find(rattle)) == [24, 24]
+
+
+def test_loose_parts_in_the_same_cavity_are_not_joined():
+    walls = joined(box(0, 0, 0, 30, 30, 30), box(5, 5, 5, 20, 20, 20, inward=True))
+    assert _find(joined(walls, box(7, 7, 7, 4, 4, 4), box(15, 15, 15, 4, 4, 4))).count == 3
+
+
+def test_a_body_inside_a_solid_one_is_its_own():
+    assert _find(joined(box(0, 0, 0, 30, 30, 30), box(10, 10, 10, 5, 5, 5))).count == 2
+
+
+def test_a_part_wound_inside_out_next_to_another_is_its_own():
+    corner = joined(box(0, 0, 0, 30, 5, 30), box(0, 5, 0, 5, 25, 30))
+    assert _find(joined(corner, box(15, 15, 10, 5, 5, 5, inward=True))).count == 2
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_a_corner_without_a_position_is_an_error(value):
+    vertices, faces = box(0, 0, 0, 1, 1, 1)
+    with pytest.raises(ValueError, match="position"):
+        _find(([*vertices[:-1], (value, 0, 0)], faces))
 
 
 def test_a_part_in_a_recess_is_not_taken_for_a_cavity():

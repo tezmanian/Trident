@@ -14,7 +14,10 @@ _TWO = joined(box(0, 0, 0, 10, 10, 10), box(20, 0, 5, 5, 6, 7))
 _AT = "1 0 0 0 1 0 0 0 1"
 
 
-def _object(object_id, name="Set", parts='<part id="1" subtype="normal_part"/>', more=""):
+_PART = '<part id="1" subtype="normal_part"><metadata key="source_file" value="old.stl"/><metadata key="wall_loops" value="4"/></part>'
+
+
+def _object(object_id, name="Set", parts=_PART, more=""):
     return f'<object id="{object_id}"><metadata key="name" value="{name}"/><metadata key="extruder" value="2"/>{more}{parts}</object>'
 
 
@@ -117,11 +120,46 @@ def test_the_settings_of_an_object_go_to_each_of_its_parts(project, tmp_path):
     root = _settings(out)
     objects = root.findall("object")
     assert [_fields(o)["extruder"] for o in objects] == ["2", "2"]
-    assert all(len(o.findall("part")) == 1 for o in objects)
+    # A part keeps its settings, but not where its old mesh came from.
+    said = [[_fields(p) for p in o.findall("part")] for o in objects]
+    assert said == [[{"name": "Set_1", "wall_loops": "4"}], [{"name": "Set_2", "wall_loops": "4"}]]
     listed = [_fields(i) for i in root.findall("plate/model_instance")]
     assert [f["object_id"] for f in listed] == [o.get("id") for o in objects]
     assert len({f["identify_id"] for f in listed}) == 2
     assert root.findall("assemble/assemble_item") == []
+
+
+def test_a_mesh_is_found_by_the_name_the_relationships_give_it(project, tmp_path):
+    out, _ = _split(project, tmp_path)
+    with zipfile.ZipFile(out) as zf:
+        assert re.findall(r'p:path="([^"]*)"', zf.read(_ROOT).decode()) == ["/3D/Objects/a.model"] * 2
+
+
+def test_new_numbers_are_free_in_every_file(project, tmp_path):
+    mesh = f'<object id="1" type="model">{mesh_xml(_TWO)}</object><object id="9" type="model">{mesh_xml(_TWO)}</object>'
+    with zipfile.ZipFile(project) as zf:
+        root = zf.read(_ROOT).decode()
+    resources, build = root.split("<resources>")[1].split("</resources><build>")
+    files = {"3D/Objects/a.model": sub_model(mesh)}
+    source = write_3mf(tmp_path / "b.3mf", resources, build.split("</build>")[0], None, files)
+    out, _ = _split(source, tmp_path)
+    with zipfile.ZipFile(out) as zf:
+        numbers = [i for name in (_ROOT, "3D/Objects/a.model") for i in ModelFiles(zf).scan(name).objects]
+    assert len(numbers) == len(set(numbers)) and "9" in numbers
+
+
+def test_a_mesh_keeps_its_material(tmp_path):
+    material = '<basematerials id="5"><base name="Red" displaycolor="#FF0000"/></basematerials>'
+    resources = f'{material}<object id="1" pid="5" pindex="0">{mesh_xml(_TWO)}</object>'
+    out, _ = _split(write_3mf(tmp_path / "a.3mf", resources, '<item objectid="1"/>'), tmp_path)
+    with zipfile.ZipFile(out) as zf:
+        objects = ModelFiles(zf).scan(_ROOT).objects.values()
+    assert [o.attributes.get("pid") for o in objects if o.components is None] == ["5", "5"]
+
+
+def test_a_long_list_of_triangles_is_written_in_order(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(split_objects, "_ROWS", 5)
+    test_paint_stays_on_its_triangles(project, tmp_path)
 
 
 def test_the_old_mesh_is_gone_from_the_file(project, tmp_path):
@@ -129,6 +167,31 @@ def test_the_old_mesh_is_gone_from_the_file(project, tmp_path):
     with zipfile.ZipFile(out) as zf:
         files = ModelFiles(zf)
         assert "2" not in files.scan(_ROOT).objects and "1" not in files.scan("3D/Objects/a.model").objects
+
+
+def test_one_of_two_copies_can_be_split_on_its_own(tmp_path):
+    build = f'<item objectid="1"/><item objectid="1" transform="{_AT} 0 90 0"/>'
+    source = write_3mf(
+        tmp_path / "a.3mf", f'<object id="1">{mesh_xml(_TWO)}</object>', build, _object(1) + _plate((1, 0), (1, 1))
+    )
+    out, _ = _split(source, tmp_path, only={0})
+    assert [b[0] for b in _boxes(out)] == ["Set_1", "Set_2", "Set"]
+    listed = [_fields(i) for i in _settings(out).findall("plate/model_instance")]
+    assert (listed[2]["object_id"], listed[2]["instance_id"], listed[2]["identify_id"]) == ("1", "0", "41")
+
+
+def test_a_part_that_reaches_below_the_plate_stays_there(tmp_path):
+    low = joined(box(0, 0, -3, 10, 10, 10), box(20, 0, 5, 5, 5, 5))
+    source = write_3mf(tmp_path / "a.3mf", f'<object id="1">{mesh_xml(low)}</object>', '<item objectid="1"/>')
+    assert _bottoms(_split(source, tmp_path)[0]) == [-3, 0]
+
+
+def test_only_a_file_with_one_object_takes_the_name_it_is_given(tmp_path):
+    cubes = "".join(f'<object id="{i}" name="Cube {i}">{mesh_xml(_TWO)}</object>' for i in (1, 2))
+    one = write_3mf(tmp_path / "a.3mf", cubes, '<item objectid="1"/>')
+    two = write_3mf(tmp_path / "b.3mf", cubes, '<item objectid="1"/><item objectid="2"/>')
+    assert [o.name for o in split_objects.parts_of_3mf(one, "bracket")] == ["bracket"]
+    assert [o.name for o in split_objects.parts_of_3mf(two, "bracket")] == ["Cube 1", "Cube 2"]
 
 
 def test_an_object_printed_twice_is_split_in_both_places(tmp_path):
@@ -209,9 +272,9 @@ def test_an_stl_lists_its_parts(tmp_path):
 
 
 def test_an_stl_that_is_below_the_plate_is_measured_from_its_own_bottom(tmp_path):
-    low = joined(box(0, 0, -20, 10, 10, 10), box(20, 0, -20, 5, 5, 5))
+    low = joined(box(0, 0, -20, 10, 10, 10), box(20, 0, -17, 5, 5, 5))
     [found] = split_objects.parts_of_stl(write_stl(tmp_path / "a.stl", low), "a")
-    assert [p.above_plate_mm for p in found.parts] == [0, 0]
+    assert [p.above_plate_mm for p in found.parts] == [0, 3]
 
 
 def test_parts_that_overlap_afterwards_are_pointed_out(tmp_path):
@@ -221,6 +284,17 @@ def test_parts_that_overlap_afterwards_are_pointed_out(tmp_path):
     )
     assert _split(source, tmp_path, set_down=False)[1] == []
     assert _split(source, tmp_path, set_down=True)[1] == [("Set_1", "Set_2")]
+
+
+def test_only_new_objects_on_the_same_plate_are_said_to_overlap(tmp_path):
+    cube = f'<object id="2">{mesh_xml(box(0, 0, 0, 10, 10, 10))}</object>'
+    resources = f'<object id="1">{mesh_xml(_TWO)}</object>{cube}'
+    build = '<item objectid="1"/><item objectid="2"/><item objectid="2"/>'
+    names = _object(1) + _object(2, "Old", '<part id="2" subtype="normal_part"/>')
+    together = write_3mf(tmp_path / "a.3mf", resources, build, names + _plate((1, 0), (2, 0), (2, 1)))
+    assert _split(together, tmp_path)[1] == [("Set_1", "Old"), ("Set_1", "Old")]
+    apart = write_3mf(tmp_path / "b.3mf", resources, build, names + _plate((1, 0)) + _plate((2, 0), (2, 1), number=2))
+    assert _split(apart, tmp_path)[1] == []
 
 
 def test_parts_that_only_touch_the_same_box_corner_do_not_overlap(tmp_path):

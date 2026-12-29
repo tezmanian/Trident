@@ -28,6 +28,26 @@ def test_a_scan_says_how_objects_are_built_and_how_big_they_are(tmp_path):
     assert [(c.path, c.object_id, c.transform[9]) for c in parts] == [(_ROOT, "1", 5), ("3D/a.model", "7", 0)]
 
 
+def test_the_box_of_a_long_mesh_covers_all_of_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(threemf_stream, "_POINTS_AT_ONCE", 2)
+    path = _model(tmp_path, f'<object id="1">{mesh_xml(box(1, 2, 3, 10, 20, 30))}</object>')
+    assert _files(path).scan(_ROOT).objects["1"].box == ((1, 2, 3), (11, 22, 33))
+
+
+def test_an_empty_element_at_the_end_of_an_object_is_not_taken_for_its_end(tmp_path):
+    path = _model(tmp_path, '<object id="1"><mesh/></object><object id="2"/>')
+    raw = zipfile.ZipFile(path).read(_ROOT)
+    objects = _files(path).scan(_ROOT).objects
+    assert [raw[o.start : o.end] for o in objects.values()] == [b'<object id="1"><mesh/></object>', b'<object id="2"/>']
+
+
+def test_what_a_triangle_says_in_another_namespace_is_left_out(tmp_path):
+    paint = {0: ' p:note="x" paint_color="4"', 1: ' p:note="x"'}
+    path = _model(tmp_path, f'<object id="1">{mesh_xml(box(0, 0, 0, 1, 1, 1), paint)}</object>')
+    mesh = _files(path).meshes(_ROOT, {"1"})["1"]
+    assert mesh.extras == [(("paint_color", "4"),)] and mesh.extra.tolist()[:3] == [1, 0, 0]
+
+
 @pytest.mark.parametrize("chunk", [1, 7, 64, 1 << 20])
 def test_a_scan_knows_where_each_element_is(tmp_path, monkeypatch, chunk):
     # The window kept for looking back is two chunks, and a closing tag has to fit into it.
@@ -60,7 +80,7 @@ def test_a_mesh_keeps_what_its_triangles_say(tmp_path):
     "triangle", ['<triangle v1="0" v2="1" v3="9"/>', '<triangle v1="0" v2="1" v3="-1"/>', '<triangle v1="0" v2="1"/>']
 )
 def test_a_triangle_with_a_wrong_corner_is_an_error(tmp_path, triangle):
-    mesh = f'<mesh><vertices><vertex x="0" y="0" z="0"/></vertices><triangles>{triangle}</triangles></mesh>'
+    mesh = f'<mesh><vertices>{'<vertex x="0" y="0" z="0"/>' * 3}</vertices><triangles>{triangle}</triangles></mesh>'
     with pytest.raises(ValueError, match="corner"):
         _files(_model(tmp_path, f'<object id="1">{mesh}</object>')).meshes(_ROOT, {"1"})
 

@@ -5,6 +5,12 @@ import zipfile
 from pathlib import Path
 
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+# The slicer finds the model of a 3MF by this, and refuses one without it.
+_RELS = (
+    '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+    "</Relationships>"
+)
 PROD = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 _FACES = [
     (0, 2, 1),
@@ -64,6 +70,7 @@ def write_3mf(path: Path, resources: str, build: str, settings: str | None = Non
         f"<resources>{resources}</resources><build>{build}</build></model>"
     )
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("_rels/.rels", _RELS)
         zf.writestr("3D/3dmodel.model", model)
         if settings is not None:
             zf.writestr("Metadata/model_settings.config", f"<config>{settings}</config>")
