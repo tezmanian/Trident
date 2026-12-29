@@ -8,12 +8,13 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from xml.etree.ElementTree import ParseError
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import cli_runner, meshcheck, threemf, threemf_objects
+from .. import cli_runner, meshcheck, split_objects, threemf, threemf_objects
 from ..auth import require_resin_tools_user, require_upload_user, require_user
 from ..config import settings
 from ..schemas import (
@@ -22,8 +23,11 @@ from ..schemas import (
     ModelOpRequest,
     ModelUploadResponse,
     ObjectInfo,
+    ObjectParts,
     ObjectsTransformRequest,
     PlateInfo,
+    SplitRequest,
+    SplitResponse,
     SupportPointsDocument,
     ThreeMfInspection,
     TransformRequest,
@@ -227,6 +231,59 @@ def transform_objects(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     stem = Path(resolve_model_original_name(model_id) or path.name).stem
     return finalize_new_model(new_id, ".3mf", dest, f"{stem}.3mf", current.id)
+
+
+# What goes wrong looking for the parts of a model, or splitting it: the message is fit to show, and the answer is a 422.
+_SPLIT_ERRORS = (cli_runner.ConvertError, ValueError, KeyError, ParseError, OSError, zipfile.BadZipFile)
+
+
+def _own_model(model_id: str, current: User) -> tuple[Path, str]:
+    """(the file of one of the user's own models, its name without the ending)."""
+    path = resolve_model_path(model_id)
+    owner = resolve_model_owner(model_id)
+    if owner is not None and owner != current.id:
+        raise HTTPException(status_code=404, detail="model_id not found")
+    return path, Path(resolve_model_original_name(model_id) or path.name).stem
+
+
+def _as_3mf(path: Path, name: str, work: Path) -> tuple[Path, str | None]:
+    """(the model as a .3mf: itself, or what the slicer makes of it; then also what to call its object, which the slicer
+    names after the stored file)."""
+    if path.suffix.lower() == ".3mf":
+        return path, None
+    return cli_runner.convert_model(path, work / "converted.3mf"), name
+
+
+@router.get("/{model_id}/parts", response_model=list[ObjectParts])
+def get_model_parts(model_id: str, current: User = Depends(require_user)) -> list[ObjectParts]:
+    """The parts each object of a model would be split into: what does not touch, or the named parts of a 3mf."""
+    path, name = _own_model(model_id, current)
+    try:
+        if path.suffix.lower() == ".stl":
+            return split_objects.parts_of_stl(path, name)
+        with tempfile.TemporaryDirectory(prefix="trident-parts-") as work:
+            source, called = _as_3mf(path, name, Path(work))
+            return split_objects.parts_of_3mf(source, called)
+    except _SPLIT_ERRORS as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/{model_id}/split", response_model=SplitResponse)
+def split_model(model_id: str, body: SplitRequest, current: User = Depends(require_user)) -> SplitResponse:
+    """Make an object of each part of a model, as a new .3mf model (the original is left alone)."""
+    path, name = _own_model(model_id, current)
+    new_id = uuid.uuid4().hex
+    dest = settings.models_dir / f"{new_id}.3mf"
+    only = set(body.objects) if body.objects is not None else None
+    try:
+        with tempfile.TemporaryDirectory(prefix="trident-split-") as work:
+            source, called = _as_3mf(path, name, Path(work))
+            overlapping = split_objects.split_3mf(source, dest, only=only, set_down=body.set_down, called=called)
+    except _SPLIT_ERRORS as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    made = finalize_new_model(new_id, ".3mf", dest, f"{name}.3mf", current.id)
+    return SplitResponse(**made.model_dump(), overlapping=overlapping)
 
 
 @router.post("/{model_id}/arrange", response_model=ModelUploadResponse)

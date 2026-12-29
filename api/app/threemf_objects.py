@@ -16,7 +16,8 @@ per-object meshes and this module's list line up by index (see threemf.py).
 
 The root model is edited as text, not through ElementTree, because ET rewrites
 namespace prefixes (p: becomes ns0:) and OrcaSlicer's own loader is picky about
-the Production Extension attributes.
+the Production Extension attributes. Its meshes are never held as text or as a
+tree: see threemf_stream.py.
 """
 
 from __future__ import annotations
@@ -33,35 +34,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 from defusedxml import ElementTree as DET
 
 from .schemas import ObjectInfo
+from .threemf_stream import IDENTITY, Box, Component, Edit, Matrix, ModelFiles, copy_edited
 
-_CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
-_PROD = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 _ROOT_MODEL = "3D/3dmodel.model"
 _MODEL_SETTINGS = "Metadata/model_settings.config"
 _PROJECT_SETTINGS = "Metadata/project_settings.config"
 
 _ITEM_RE = re.compile(r"<item\b[^>]*?/>")
+_MAX_DEPTH = 16  # of components within components, which could go round in a circle
 _TRANSFORM_RE = re.compile(r'\btransform="([^"]*)"')
-
-Matrix = list[float]  # 3MF row-vector affine: m00 m01 m02 m10 m11 m12 m20 m21 m22 tx ty tz
-_IDENTITY: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
-
-
-def _c(name: str) -> str:
-    return f"{{{_CORE}}}{name}"
-
-
-def _parse_matrix(raw: str | None) -> Matrix:
-    if not raw:
-        return list(_IDENTITY)
-    try:
-        values = [float(v) for v in raw.split()]
-    except ValueError:
-        return list(_IDENTITY)
-    return values if len(values) == 12 else list(_IDENTITY)
 
 
 def _apply(m: Matrix, p: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -71,9 +56,6 @@ def _apply(m: Matrix, p: tuple[float, float, float]) -> tuple[float, float, floa
         x * m[1] + y * m[4] + z * m[7] + m[10],
         x * m[2] + y * m[5] + z * m[8] + m[11],
     )
-
-
-Box = tuple[tuple[float, float, float], tuple[float, float, float]]  # (min, max)
 
 
 def _transform_box(m: Matrix, box: Box) -> Box:
@@ -96,76 +78,60 @@ def _merge(a: Box | None, b: Box | None) -> Box | None:
     )
 
 
-class _ModelFiles:
-    """Lazy cache of the parsed .model files in a 3mf, and object boxes."""
+class _Objects:
+    """The boxes and points of the objects of a 3mf, with their components put in place."""
 
-    def __init__(self, zf: zipfile.ZipFile):
-        self._zf = zf
-        self._roots: dict[str, ET.Element] = {}
+    def __init__(self, files: ModelFiles):
+        self.files = files
         self._boxes: dict[tuple[str, str], Box | None] = {}
-
-    def root(self, path: str) -> ET.Element:
-        path = path.lstrip("/")
-        if path not in self._roots:
-            self._roots[path] = DET.fromstring(self._zf.read(path))
-        return self._roots[path]
-
-    def _find_object(self, path: str, object_id: str) -> ET.Element | None:
-        resources = self.root(path).find(_c("resources"))
-        if resources is None:
-            return None
-        for obj in resources.findall(_c("object")):
-            if obj.get("id") == object_id:
-                return obj
-        return None
-
-    def _mesh_box(self, obj: ET.Element) -> Box | None:
-        """Box of an object's own vertices, not counting its components."""
-        verts = obj.find(_c("mesh") + "/" + _c("vertices"))
-        if verts is None:
-            return None
-        points = [
-            (float(v.get("x", 0)), float(v.get("y", 0)), float(v.get("z", 0))) for v in verts.findall(_c("vertex"))
-        ]
-        if not points:
-            return None
-        xs, ys, zs = zip(*points, strict=True)
-        return ((min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
 
     def local_box(self, path: str, object_id: str, _depth: int = 0) -> Box | None:
         """Box of one object in its own coordinates (components applied)."""
-        key = (path.lstrip("/"), object_id)
+        key = (path, object_id)
         if key in self._boxes:
             return self._boxes[key]
+        obj = self.files.scan(path).objects.get(object_id)
         box: Box | None = None
-        obj = self._find_object(path, object_id)
-        if obj is not None and _depth < 16:
-            box = self._mesh_box(obj)
-            for child_path, child_id, transform in _components(obj, path):
-                child = self.local_box(child_path, child_id, _depth + 1)
+        if obj is not None and _depth < _MAX_DEPTH:
+            box = obj.box
+            for part in obj.components or ():
+                child = self.local_box(part.path, part.object_id, _depth + 1)
                 if child is not None:
-                    box = _merge(box, _transform_box(transform, child))
+                    box = _merge(box, _transform_box(part.transform, child))
         self._boxes[key] = box
         return box
 
-    def local_points(self, path: str, object_id: str, matrix: Matrix | None = None, _depth: int = 0):
-        """Every vertex of one object in its own coordinates (components applied), one at a time."""
-        obj = self._find_object(path, object_id)
-        if obj is None or _depth >= 16:
-            return
-        m = matrix or list(_IDENTITY)
-        for v in obj.findall(_c("mesh") + "/" + _c("vertices") + "/" + _c("vertex")):
-            yield _apply(m, (float(v.get("x", 0)), float(v.get("y", 0)), float(v.get("z", 0))))
-        for child_path, child_id, transform in _components(obj, path):
-            yield from self.local_points(child_path, child_id, _compose(m, transform), _depth + 1)
+    def leaves(
+        self, path: str, object_id: str, matrix: Matrix | None = None, _depth: int = 0, _written: str | None = None
+    ) -> list[Component]:
+        """The meshes an object is made of, each with its transform into the object's coordinates."""
+        obj = self.files.scan(path).objects.get(object_id)
+        if obj is None or _depth >= _MAX_DEPTH:
+            return []
+        m = matrix or list(IDENTITY)
+        if obj.components is None:
+            return [Component(path, object_id, m, _written)]
+        return [
+            leaf
+            for part in obj.components
+            for leaf in self.leaves(
+                part.path, part.object_id, _compose(m, part.transform), _depth + 1, part.written_path or _written
+            )
+        ]
+
+    def points(self, object_id: str) -> np.ndarray:
+        """Every vertex of one object of the build in its own coordinates."""
+        found = [np.empty((0, 3))]
+        for leaf in self.leaves(_ROOT_MODEL, object_id):
+            mesh = self.files.meshes(leaf.path, {leaf.object_id}).get(leaf.object_id)
+            if mesh is not None:
+                found.append(transformed(leaf.transform, mesh.vertices))
+        return np.concatenate(found)
 
 
-def _components(obj: ET.Element, path: str) -> list[tuple[str, str, Matrix]]:
-    """(file, object id, transform) of each component of an object; a component without a file is in the same one."""
-    return [
-        (comp.get(f"{{{_PROD}}}path") or path, comp.get("objectid", ""), _parse_matrix(comp.get("transform")))
-        for comp in obj.findall(_c("components") + "/" + _c("component"))
-    ]
+def transformed(m: Matrix, points: np.ndarray) -> np.ndarray:
+    """The points (n, 3) after a 3MF transform."""
+    return points.astype(np.float64) @ np.array(m[:9]).reshape(3, 3) + np.array(m[9:])
 
 
 def _compose(outer: Matrix, inner: Matrix) -> Matrix:
@@ -187,17 +153,12 @@ class _Item:
     box: Box | None  # world-space, after the item's own transform
 
 
-def _read_items(zf: zipfile.ZipFile) -> list[_Item]:
-    files = _ModelFiles(zf)
-    build = files.root(_ROOT_MODEL).find(_c("build"))
-    if build is None:
-        return []
+def _read_items(objects: _Objects) -> list[_Item]:
     seen: dict[str, int] = {}
     items: list[_Item] = []
-    for i, elem in enumerate(build.findall(_c("item"))):
-        object_id = elem.get("objectid", "")
-        transform = _parse_matrix(elem.get("transform"))
-        local = files.local_box(_ROOT_MODEL, object_id)
+    for i, item in enumerate(objects.files.scan(_ROOT_MODEL).items):
+        object_id, transform = item.object_id, item.transform
+        local = objects.local_box(_ROOT_MODEL, object_id)
         items.append(
             _Item(
                 index=i,
@@ -260,9 +221,17 @@ def list_objects(path: Path) -> list[ObjectInfo]:
     """One entry per <build><item>. Never raises: [] on anything unreadable."""
     try:
         with zipfile.ZipFile(path) as zf:
-            items = _read_items(zf)
-            names, plates = _read_settings(zf)
-    except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError):
+            return objects_in(zf, ModelFiles(zf))
+    except (OSError, zipfile.BadZipFile):
+        return []
+
+
+def objects_in(zf: zipfile.ZipFile, files: ModelFiles) -> list[ObjectInfo]:
+    """The same for an open file whose .model files may have been read already."""
+    try:
+        items = _read_items(_Objects(files))
+        names, plates = _read_settings(zf)
+    except (ET.ParseError, KeyError, ValueError):
         return []
     out: list[ObjectInfo] = []
     for it in items:
@@ -434,20 +403,37 @@ def _item_tag(tag: str, item: _Item, shift: tuple[float, float] | None, *, is_co
     return tag
 
 
-def _rewrite_build(
-    model_text: str, items: list[_Item], sequence: list[int], shifts: list[tuple[float, float] | None]
-) -> str:
-    matches = list(_ITEM_RE.finditer(model_text))
-    if len(matches) != len(items):
+def _item_tags(zf: zipfile.ZipFile, files: ModelFiles) -> list[str]:
+    """The text of each <item> of the build."""
+    scans = files.scan(_ROOT_MODEL).items
+    tags: list[str] = []
+    with zf.open(_ROOT_MODEL) as stream:
+        for item in scans:
+            stream.seek(item.start)
+            tags.append(stream.read(item.end - item.start).decode("utf-8"))
+    if not all(_ITEM_RE.fullmatch(tag) for tag in tags):
         raise ValueError("Unsupported 3MF build layout (items could not be rewritten safely)")
+    return tags
+
+
+def _rewrite_build(
+    originals: list[str], items: list[_Item], sequence: list[int], shifts: list[tuple[float, float] | None]
+) -> str:
+    """The new <item>s of the build."""
     by_index = {it.index: it for it in items}
     tags: list[str] = []
     seen_copy: dict[int, int] = {}
     for idx, shift in zip(sequence, shifts, strict=False):
         k = seen_copy.get(idx, 0)
         seen_copy[idx] = k + 1
-        tags.append(_item_tag(matches[idx].group(0), by_index[idx], shift, is_copy=k > 0))
-    return model_text[: matches[0].start()] + "".join(tags) + model_text[matches[-1].end() :]
+        tags.append(_item_tag(originals[idx], by_index[idx], shift, is_copy=k > 0))
+    return "".join(tags)
+
+
+def _items_replaced(files: ModelFiles, text: str) -> list[Edit]:
+    """The root model with everything from its first <item> to its last replaced by `text`."""
+    scans = files.scan(_ROOT_MODEL).items
+    return [Edit(scans[0].start, scans[-1].end, [text.encode()])]
 
 
 def _edited_project_settings(
@@ -468,16 +454,30 @@ def _edited_project_settings(
     return json.dumps(project).encode()
 
 
+def _same_entry(info: zipfile.ZipInfo) -> zipfile.ZipInfo:
+    """An archive entry of the same name, date and compression for a file whose size may change."""
+    entry = zipfile.ZipInfo(info.filename, info.date_time)
+    entry.compress_type, entry.external_attr = info.compress_type, info.external_attr
+    entry.file_size = info.file_size  # the zip writer decides by it whether 64-bit sizes are needed
+    return entry
+
+
 def _write_replaced(
-    zf: zipfile.ZipFile, dst: Path, replacements: dict[str, bytes | str | None], *, add_missing: str | None = None
+    zf: zipfile.ZipFile,
+    dst: Path,
+    replacements: dict[str, bytes | str | list[Edit] | None],
+    *,
+    add_missing: str | None = None,
 ) -> None:
-    """Copy zf to dst, swapping in the replacement for each named file (None leaves a file as it is)."""
+    """Copy zf to dst, swapping in the replacement for each named file: its new content, or what to change in it (None
+    leaves a file as it is). A file that is kept or edited is copied a piece at a time."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as out:
         for info in zf.infolist():
             replacement = replacements.get(info.filename)
-            if replacement is None:
-                out.writestr(info, zf.read(info.filename))
+            if replacement is None or isinstance(replacement, list):
+                with zf.open(info) as source, out.open(_same_entry(info), "w") as target:
+                    copy_edited(source, target, replacement or [])
             else:
                 out.writestr(info.filename, replacement)
         if add_missing is not None and replacements.get(add_missing) is not None and add_missing not in zf.namelist():
@@ -525,7 +525,8 @@ def write_derived_3mf(
     """
     copies = max(1, int(copies))
     with zipfile.ZipFile(src) as zf:
-        items = _read_items(zf)
+        files = ModelFiles(zf)
+        items = _read_items(_Objects(files))
         final = _final_order(items, excluded, order)
         # One slot per printed object: the whole selection, repeated.
         sequence = [idx for _ in range(copies) for idx in final]
@@ -544,7 +545,7 @@ def write_derived_3mf(
         else:
             shifts = [None] * len(sequence)
 
-        new_model = _rewrite_build(zf.read(_ROOT_MODEL).decode("utf-8"), items, sequence, shifts)
+        new_model = _items_replaced(files, _rewrite_build(_item_tags(zf, files), items, sequence, shifts))
         new_settings: bytes | None = None
         if _MODEL_SETTINGS in zf.namelist():
             new_settings = _rewrite_settings(zf.read(_MODEL_SETTINGS), items, sequence, collapse=order is not None)
@@ -654,23 +655,17 @@ def _rotate(rot: list[list[float]], v: Any) -> list[float]:
     return [sum(rot[i][k] * v[k] for k in range(3)) for i in range(3)]
 
 
-def _extent(points: list[Any]) -> tuple[list[float], list[float]]:
-    """Lowest and highest coordinate on each axis."""
-    return [min(p[a] for p in points) for a in range(3)], [max(p[a] for p in points) for a in range(3)]
-
-
-def _turned_matrix(item: _Item, edit: ObjectEdit, files: _ModelFiles) -> Matrix:
+def _turned_matrix(item: _Item, edit: ObjectEdit, objects: _Objects) -> Matrix:
     """The item's transform after a turn about the centre of its box, dropped onto the plate at (x, y)."""
     old = item.transform
     rot = _rotation(*edit.rotation)
     # Where the object is now (world), then where it would be after the turn about its centre.
-    points = [_apply(old, p) for p in files.local_points(_ROOT_MODEL, item.object_id)]
-    if not points:
+    points = transformed(old, objects.points(item.object_id))
+    if not len(points):
         raise ValueError(f"Object {edit.index} has no geometry")
-    mins, maxs = _extent(points)
-    centre = [(mins[a] + maxs[a]) / 2 for a in range(3)]
-    turned = [_rotate(rot, [p[k] - centre[k] for k in range(3)]) for p in points]
-    t_min, t_max = _extent(turned)
+    centre = ((points.min(axis=0) + points.max(axis=0)) / 2).tolist()
+    turned = (points - centre) @ np.array(rot).T
+    t_min, t_max = turned.min(axis=0).tolist(), turned.max(axis=0).tolist()
     shift = (edit.x - (t_min[0] + t_max[0]) / 2, edit.y - (t_min[1] + t_max[1]) / 2, -t_min[2])
     new: Matrix = []
     for j in range(3):
@@ -679,12 +674,12 @@ def _turned_matrix(item: _Item, edit: ObjectEdit, files: _ModelFiles) -> Matrix:
     return new + [r + s for r, s in zip(_rotate(rot, offset), shift, strict=True)]
 
 
-def _edited_matrix(item: _Item, edit: ObjectEdit, files: _ModelFiles) -> Matrix:
+def _edited_matrix(item: _Item, edit: ObjectEdit, objects: _Objects) -> Matrix:
     if item.box is None:
         raise ValueError(f"Object {edit.index} was not found")
     if all(abs(a) < 1e-9 for a in edit.rotation):
         return _moved_matrix(item, item.box, edit.x, edit.y)
-    return _turned_matrix(item, edit, files)
+    return _turned_matrix(item, edit, objects)
 
 
 def edit_objects_3mf(src: Path, dst: Path, edits: list[ObjectEdit]) -> None:
@@ -697,24 +692,15 @@ def edit_objects_3mf(src: Path, dst: Path, edits: list[ObjectEdit]) -> None:
     Raises ValueError for an unknown object or a file this rewrite does not understand.
     """
     with zipfile.ZipFile(src) as zf:
-        items = _read_items(zf)
-        files = _ModelFiles(zf)
-        by_index = {it.index: it for it in items}
-        model_text = zf.read(_ROOT_MODEL).decode("utf-8")
-        matches = list(_ITEM_RE.finditer(model_text))
-        if len(matches) != len(items):
-            raise ValueError("Unsupported 3MF build layout (items could not be rewritten safely)")
-        tags: dict[int, str] = {}
+        files = ModelFiles(zf)
+        objects = _Objects(files)
+        items = _read_items(objects)
+        tags = _item_tags(zf, files)
         for edit in edits:
-            it = by_index.get(edit.index)
-            if it is None:
+            if not 0 <= edit.index < len(items):
                 raise ValueError(f"Object {edit.index} was not found")
-            tags[edit.index] = _with_transform(matches[edit.index].group(0), _edited_matrix(it, edit, files))
-        out_model: list[str] = []
-        cursor = 0
-        for i, match in enumerate(matches):
-            out_model.append(model_text[cursor : match.start()])
-            out_model.append(tags.get(i, match.group(0)))
-            cursor = match.end()
-        out_model.append(model_text[cursor:])
-        _write_replaced(zf, dst, {_ROOT_MODEL: "".join(out_model)})
+            matrix = _edited_matrix(items[edit.index], edit, objects)
+            tags[edit.index] = _with_transform(tags[edit.index], matrix)
+        scans = files.scan(_ROOT_MODEL).items
+        changes = [Edit(item.start, item.end, [tag.encode()]) for item, tag in zip(scans, tags, strict=True)]
+        _write_replaced(zf, dst, {_ROOT_MODEL: changes})
