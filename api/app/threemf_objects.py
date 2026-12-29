@@ -437,7 +437,11 @@ def _items_replaced(files: ModelFiles, text: str) -> list[Edit]:
 
 
 def _edited_project_settings(
-    zf: zipfile.ZipFile, bed_area: list[str] | None, bed_height: float | None, drop_keys: set[str] | None
+    zf: zipfile.ZipFile,
+    bed_area: list[str] | None,
+    bed_height: float | None,
+    drop_keys: set[str] | None,
+    blocked_area: list[str] | None = None,
 ) -> bytes | None:
     if not (bed_area or drop_keys):
         return None
@@ -449,6 +453,8 @@ def _edited_project_settings(
         project["printable_area"] = list(bed_area)
         if bed_height:
             project["printable_height"] = f"{bed_height:g}"
+        if blocked_area:
+            project["bed_exclude_area"] = list(blocked_area)
     for key in drop_keys or ():
         project.pop(key, None)
     return json.dumps(project).encode()
@@ -496,6 +502,7 @@ def write_derived_3mf(
     copies: int = 1,
     bed_area: list[str] | None = None,
     bed_height: float | None = None,
+    blocked_area: list[str] | None = None,
     drop_project_keys: set[str] | None = None,
     by_plate: bool = True,
 ) -> list[int]:
@@ -515,7 +522,8 @@ def write_derived_3mf(
     `bed_area` / `bed_height` (the printer's printable_area strings and
     height) are written into the project settings: OrcaSlicer's CLI
     re-centres a 3mf whose recorded bed differs from the printer's, which
-    would move everything this function just placed.
+    would move everything this function just placed. `blocked_area` (its
+    bed_exclude_area strings), written with them, is for the same reason.
     `drop_project_keys` removes those settings from the project settings: a
     file saved for another printer carries that printer's own values (e.g. a
     per-nozzle print area), which otherwise leak into a slice for a printer
@@ -549,7 +557,7 @@ def write_derived_3mf(
         new_settings: bytes | None = None
         if _MODEL_SETTINGS in zf.namelist():
             new_settings = _rewrite_settings(zf.read(_MODEL_SETTINGS), items, sequence, collapse=order is not None)
-        project_settings = _edited_project_settings(zf, bed_area, bed_height, drop_project_keys)
+        project_settings = _edited_project_settings(zf, bed_area, bed_height, drop_project_keys, blocked_area)
         _write_replaced(
             zf,
             dst,

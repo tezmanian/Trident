@@ -68,6 +68,16 @@ def _machine_bed_area(printer_profile: str, user_id: str | None = None) -> tuple
     return ([str(p) for p in area] if isinstance(area, list) and area else None), height
 
 
+def _machine_blocked_area(printer_profile: str, user_id: str | None = None) -> list[str] | None:
+    """The part of the bed the printer keeps free (bed_exclude_area strings), such as a corner with a cutter."""
+    try:
+        data = cli_runner._resolve_profile_detail("machine", printer_profile, user_id).data
+    except ValueError:  # Unknown profile: run_slice reports it.
+        return None
+    area = data.get("bed_exclude_area")
+    return [str(p) for p in area] if isinstance(area, list) and area else None
+
+
 # Per-nozzle settings a file saved for another (multi-nozzle) printer carries.
 # If the selected printer's profile does not define them, the file's values
 # would leak into the slice (e.g. an X2D's second-nozzle print area makes the
@@ -159,6 +169,7 @@ def _prepare_model(
             placement=(request.placement.x, request.placement.y),
             bed_area=bed_area,
             bed_height=bed_height,
+            blocked_area=_machine_blocked_area(request.printer_profile, user_id),
             drop_project_keys=drop,
         )
         return derived, 1, False, True
